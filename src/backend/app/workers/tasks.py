@@ -7,7 +7,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from hr_ats_ai.anonymize import CVPrivacyError
-from hr_ats_ai.extract import ExtractionError, extract_text
+from hr_ats_ai.extract import ExtractionError, ExtractResult, extract_text
 from hr_ats_ai.llm import get_llm_client
 from hr_ats_ai.parse import parse_cv
 from hr_ats_ai.redact import redact_contacts
@@ -31,6 +31,7 @@ from app.services.applications import (
     ensure_application,
     reset_score,
 )
+from app.services.cv_review import review_target
 from app.services.dedupe import IdentityConflict, possible_duplicate, save_candidate
 from app.services.embeddings import embed_candidate
 from app.services.erasure import erase_unlinked_file, erased_before
@@ -106,24 +107,45 @@ def process_cv_file(cv_file_id: str) -> None:
                 # A delayed delivery must not rewrite even the erased error field.
                 return
         error = "Không thể đọc tệp CV đã lưu. Vui lòng thử lại."
+        code = "CV_PROCESSING_FAILED"
+        extracted: ExtractResult | None = None
         try:
             # Roll back every partial candidate/file change on failure, while
             # retaining the outer lock so failed can still be saved atomically.
             with session.begin_nested():
                 cv_file.status = ProcessingStatus.running
                 cv_file.error = None
+                cv_file.processing_code = None
                 session.flush()
                 if cv_file.storage_key is None:
                     raise ValueError("File erased")
                 settings = get_settings()
                 data = build_storage(settings).get(cv_file.storage_key)
                 error = "Không đọc được nội dung CV"
-                extracted = extract_text(data, cv_file.mime_type)
-                cv_file.extracted_text = extracted.text
-                cv_file.extraction_method = extracted.method
-                cv_file.page_count = extracted.page_count
+                code = "CV_EXTRACTION_FAILED"
+                if cv_file.review_text is None:
+                    extracted = extract_text(data, cv_file.mime_type)
+                elif cv_file.extracted_text is None:
+                    # A manual transcription may repair an unreadable document;
+                    # still check original contacts for erasure whenever possible.
+                    try:
+                        extracted = extract_text(data, cv_file.mime_type)
+                    except ExtractionError:
+                        pass
+                if extracted is not None:
+                    cv_file.extracted_text = extracted.text
+                    cv_file.extraction_method = extracted.method
+                    cv_file.page_count = extracted.page_count
+                input_text = (
+                    cv_file.review_text
+                    if cv_file.review_text is not None
+                    else cv_file.extracted_text
+                )
+                if input_text is None:
+                    raise ValueError("Missing CV text")
                 error = "Không thể che thông tin liên hệ trong CV."
-                text, emails, phones = redact_contacts(extracted.text)
+                code = "CV_PROCESSING_FAILED"
+                text, emails, phones = redact_contacts(input_text)
                 error = "Không thể phân tích CV. Vui lòng thử lại."
                 result = parse_cv(text, client=get_llm_client(settings))
                 cv_file.parsed_json = result.parsed.model_dump(mode="json")
@@ -133,10 +155,17 @@ def process_cv_file(cv_file_id: str) -> None:
                 # across the LLM call). Freeze/merge take the same lock, so a
                 # deletion cannot commit between this check and the save (F1).
                 session.execute(select(func.pg_advisory_xact_lock(0x4356, 10)))
+                _, original_emails, original_phones = redact_contacts(cv_file.extracted_text or "")
                 if erased_before(
-                    session, emails=emails, phones=phones, received_at=cv_file.created_at
+                    session,
+                    emails=list(set(emails + original_emails)),
+                    phones=list(set(phones + original_phones)),
+                    received_at=cv_file.created_at,
                 ):
                     raise ErasedIntake()
+                code = "CV_REVIEW_FORBIDDEN"
+                verified_target = review_target(session, cv_file)
+                code = "CV_PROCESSING_FAILED"
                 error = "Không thể lưu thông tin ứng viên. Vui lòng kiểm tra CV."
                 candidate = save_candidate(
                     session,
@@ -147,6 +176,7 @@ def process_cv_file(cv_file_id: str) -> None:
                         datetime.now(ZoneInfo(settings.tz)).date(), settings.data_retention_months
                     ),
                     source=cv_file.source,
+                    verified_candidate_id=verified_target,
                 )
                 cv_file.candidate_id = candidate.id
                 error = "Không thể hoàn tất xử lý hồ sơ ứng viên. Vui lòng thử lại."
@@ -166,6 +196,7 @@ def process_cv_file(cv_file_id: str) -> None:
                 application_id = create_and_score_application(session, candidate, cv_file)
                 cv_file.status = ProcessingStatus.done
                 cv_file.error = None
+                cv_file.processing_code = None
                 session.flush()
         except ErasedIntake:
             # Received before this person's deletion: erase, never recreate.
@@ -176,16 +207,27 @@ def process_cv_file(cv_file_id: str) -> None:
             # ExtractionError is produced locally with fixed Vietnamese messages.
             cv_file.status = ProcessingStatus.failed
             cv_file.error = exc.message
+            code = "CV_EXTRACTION_FAILED"
         except CVPrivacyError as exc:
             cv_file.status = ProcessingStatus.failed
             cv_file.error = str(exc)  # Fixed local message; never includes the rejected content.
+            code = "CV_PRIVACY_REVIEW_REQUIRED"
         except IdentityConflict as exc:
             cv_file.status = ProcessingStatus.failed
             cv_file.error = exc.message
+            code = exc.code
         except Exception:
             # Never persist exception text: provider/DB errors can include PII.
             cv_file.status = ProcessingStatus.failed
             cv_file.error = error
+        if cv_file.status == ProcessingStatus.failed:
+            cv_file.processing_code = code
+            # Only extraction metadata survives the savepoint. Candidate, parsed
+            # identity, embeddings and applications still roll back atomically.
+            if extracted is not None:
+                cv_file.extracted_text = extracted.text
+                cv_file.extraction_method = extracted.method
+                cv_file.page_count = extracted.page_count
         session.commit()
         if cv_file.status == ProcessingStatus.done and application_id is not None:
             dispatch_score(session, application_id)

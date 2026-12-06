@@ -1,5 +1,23 @@
 # 08 · Kiểm thử và Definition of Done
 
+T41/T44 bổ sung các kiểm tra dùng CV giả theo [spec 10](10-cv-review-calendar.md):
+
+- Backend: `uv run pytest tests/api/test_cv_review.py tests/api/test_google_calendar.py
+  tests/api/test_privacy.py tests/api/test_permission_matrix.py tests/api/test_database.py`.
+  Kiểm DB/schema thật, quyền Job/target, hiệu chỉnh và PII, marker xóa, callback
+  muộn sau freeze, endpoint đang tạm tắt và ma trận 8 route × 9 principal.
+- Node W3: tại root, `node --test automation/n8n/tests/calendar.test.cjs`.
+  Kiểm transport OAuth, ID/ETag, replay, conflict, lỗi kín và freeze giữa giao dịch.
+- Frontend: lệnh chuẩn Vitest/lint/typecheck/build; Playwright thêm
+  `e2e/cv-review-calendar.spec.ts` vào toàn bộ suite. API fixture
+  `uv run python -m tests.ranking_browser_server` cung cấp DOCX giả, receiver HMAC,
+  Node W3 thật và Google HTTP mô phỏng trên loopback. Dùng `npm run build` rồi
+  `npm run start -- --hostname localhost` để kiểm CSP production. Nếu Mailpit
+  khác cổng mặc định, đặt `T33_MAILPIT_URL` đúng URL loopback khi chạy Playwright.
+- n8n: build image rồi import/publish đủ năm workflow trên instance cô lập;
+  W3 `integration.test` xác minh HMAC/ACK, không xác minh OAuth Google thật.
+  Không bỏ/chuyển skip các test hiện có hoặc cho phép mạng ngoài trong test.
+
 T34 dùng PostgreSQL đã migrate, receiver HTTP loopback và dữ liệu giả.
 `uv run pytest tests/api/test_overdue_webhook.py tests/api/test_database.py`
 kiểm phạm vi task, chống tạo trùng, phản hồi webhook, retry và schema. Phép

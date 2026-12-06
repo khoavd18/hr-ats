@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.models import IntegrationEvent, WebhookEndpoint
-from app.services.integration_events import WEBHOOK_PATH, validate_payload, webhook_signature
+from app.services.integration_events import PATHS, WEBHOOK_PATH, validate_payload, webhook_signature
 from app.workers.celery_app import celery_app
 from app.workers.tasks import worker_session
 
@@ -39,7 +39,8 @@ def send_event(
             separators=(",", ":"),
             sort_keys=True,
         ).encode()
-        deadline = monotonic() + HTTP_TIMEOUT
+        timeout = 30.0 if path == PATHS["calendar"] else HTTP_TIMEOUT
+        deadline = monotonic() + timeout
         with httpx.stream(
             "POST",
             settings.integration_webhook_origin + path,
@@ -52,7 +53,7 @@ def send_event(
                     settings.integration_webhook_secret.get_secret_value(), timestamp, path, body
                 ),
             },
-            timeout=HTTP_TIMEOUT,
+            timeout=timeout,
             follow_redirects=False,
             trust_env=False,
         ) as response:

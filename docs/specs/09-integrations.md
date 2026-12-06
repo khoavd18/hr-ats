@@ -85,6 +85,7 @@ Token dịch vụ và khóa HMAC phục vụ hai chiều xác thực riêng.
 | `tasks:create` | `POST /api/v1/integrations/tasks` | Tạo việc và trả ID của việc vừa tạo |
 | `reports:summary` | `GET /api/v1/integrations/reports/summary` | Đọc số liệu tổng hợp |
 | `cv:upload` | `POST /api/v1/integrations/cv-files` | Dành cho T42, trả 403 đến khi có duyệt và luồng consent |
+| `calendar:sync` | `GET /api/v1/integrations/calendar/interviews/{id}`, `POST …/{id}/receipt` | T41: chiếu lịch tối thiểu và xác nhận đồng bộ, kiểm quyền Job hiện hành |
 
 Người vận hành cấp và thu hồi token trên máy chủ bằng
 `uv run python -m app.scripts.integration_token` tại `src/backend/`.
@@ -98,7 +99,35 @@ chỉ dùng trường có trong schema của sự kiện. CV, tên ứng viên, 
 điện thoại, ghi chú tự do và ID ứng viên trực tiếp không đi vào webhook
 hay nhật ký gửi. Link hồ sơ phải đi qua xác thực, phân quyền trong ATS.
 n8n không trực tiếp truy cập DB ATS, đổi stage, gửi email từ chối, gửi
-offer, xóa hồ sơ hoặc tự quyết định loại ứng viên. T41–T43 cần duyệt riêng.
+offer, xóa hồ sơ hoặc tự quyết định loại ứng viên. T41 đã được duyệt bên dưới;
+T42–T43 vẫn cần duyệt riêng.
+
+## T41 · Google Calendar W3
+
+VERIFIED: người dùng duyệt T41 với Google Calendar và dữ liệu giả ngày
+2026-12-06. ASSUMED: đồng bộ một chiều vào một lịch riêng cho ATS. Credential
+OAuth Google và token dịch vụ được lưu mã hóa trong n8n, không đưa ra trình duyệt ATS.
+
+- Tạo/đổi giờ, thời lượng, vòng/hủy lịch tăng `interviews.calendar_revision`
+  và ghi `interview.calendar_changed` cùng transaction. Payload chỉ có
+  `interview_id` và `revision`; W2 Telegram giữ hợp đồng hiện tại.
+- W3 tại `/webhook/hr-ats/calendar` kiểm HMAC rồi đọc trạng thái mới nhất qua
+  token `calendar:sync`. Đầu ra gồm UUID, revision, vòng, start/end, cờ hủy và
+  đường dẫn hồ sơ. Không có tên/email/CV/ghi chú/người phỏng vấn tự do.
+- ID Google là `ats` + UUID lịch bỏ dấu gạch. Node chỉ sửa sự kiện có private
+  metadata ATS đúng ID; dùng revision và `If-Match` ETag, xử lý 409/412 bằng đọc
+  lại. Hủy 404/410 là thành công. Google không tự gửi thư mời; `sendUpdates=none`,
+  không có `attendees`. Danh sách người phỏng vấn và thư có xác nhận vẫn ở ATS.
+- Có thể bật tạo Meet trong credential. Khi Meet còn pending, thử lại cùng ID;
+  không tạo một sự kiện khác. Callback chỉ nhận URL Meet đúng mẫu, đúng ID giao
+  và revision hiện hành; bản cũ không đánh dấu phiên bản mới là đã đồng bộ.
+- HR xem trạng thái/link Meet và gửi lại trong hồ sơ; admin bật/tắt/gửi thử ở
+  Cài đặt → Tích hợp. HTTP timeout riêng W3 là 30 giây; retry giữ ID giao cũ.
+
+Triển khai và credential: [n8n README](../../automation/n8n/README.md).
+Nguồn: [Google Events insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert),
+[conditional modification](https://developers.google.com/workspace/calendar/api/guides/version-resources).
+Google thật và tài khoản công ty: NOT TESTED cho tới khi vận hành cấu hình và chạy thử.
 
 ## W5 hiện tại · Nhắc việc quá hạn qua n8n
 

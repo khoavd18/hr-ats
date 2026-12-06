@@ -9,6 +9,9 @@ Không triển khai lên production hoặc sửa dữ liệu thật.
 - H1: `CandidateSource.email` khớp Candidate cũ bị chặn trước mọi cập nhật.
   File giữ trạng thái failed kèm thông báo HR kiểm tra, không gắn vào danh tính
   cũ và không gửi receipt. Upload do HR chủ động thực hiện vẫn giữ hành vi cũ.
+  Cập nhật tiếp theo T44: có ngoại lệ duyệt thủ công gắn đúng target, kiểm lại
+  liên hệ/quyền ở API và worker; mặc định email chưa duyệt vẫn bị chặn. Contract
+  và bằng chứng của gói nâng cấp ở `docs/specs/10-cv-review-calendar.md`.
 - H2: đọc nhãn tên/địa điểm tại local, che danh tính trước ba lời gọi parse và
   bỏ qua danh tính provider trả. Parse, embedding và scoring kiểm dữ liệu nhạy
   cảm trước adapter; scoring kiểm lại cả text cũ. Từ chối tài liệu có dữ liệu

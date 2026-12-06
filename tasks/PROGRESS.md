@@ -42,12 +42,32 @@
 | T38 | done | 2026-11-25 | VERIFIED: Cài đặt → Tích hợp, API admin, nhật ký tối thiểu và E2E thật qua receiver giả. Ruff, mypy, lint và typecheck đạt. Đã merge PR #3. |
 | T39 | done | 2026-11-25 | VERIFIED: W1 chấm hồ sơ, W2 stage/lịch, W5 việc quá hạn. 75 test backend đạt, 3 workflow import được và chạy trên n8n cô lập với Telegram giả, kiểm chữ ký sai, hết hạn và replay. Đã merge PR #3. |
 | T40 | done | 2026-11-25 | VERIFIED: W4 báo cáo Telegram, một snapshot tổng hợp mỗi ngày Việt Nam. Workflow thứ tư đã import và kiểm chữ ký, ACK, replay với Telegram giả. Đã merge PR #3. |
-| T41 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
+| T41 | review | 2026-12-06 | VERIFIED: W3 Google Calendar một chiều, revision/ETag, callback có scope/quyền Job, đổi giờ/hủy/thử lại và xử lý freeze hồ sơ. 16 API lịch, 10 Node và toàn bộ 19 E2E đạt. Google thật NOT TESTED; xem báo cáo gói T41/T44. |
 | T42 | todo | 2026-11-25 | Tuỳ chọn, cần pháp chế và duyệt riêng. |
 | T43 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
+| T44 | review | 2026-12-06 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Chờ review/merge. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T41/T44 · 2026-12-06 · review
+
+- VERIFIED: người dùng duyệt gói Google Calendar và CV cần kiểm tra với CV giả.
+  Giữ stack, các kiểm soát AppSec và workflow cố định; không dùng multi-agent.
+- VERIFIED: hai migration mới 0015/0016; không sửa 0001–0014. Chỉ DB thử cô lập
+  được migrate; không triển khai production hoặc gửi dữ liệu ra Google thật.
+- VERIFIED: quyền 8 API mới được đưa vào đủ 9 principal của ma trận bắt buộc;
+  nhóm API lịch/CV/privacy 59 ca đạt. 10 Node contract, 182 Vitest, 19 Playwright,
+  lint/typecheck/build và npm audit 0 vulnerabilities đạt. 12 OCR thật và CLI
+  FakeLLM 300/300 trên Linux không mạng đạt, không đồng nhất với chất lượng AI thật.
+- VERIFIED: toàn bộ backend trên mã cuối **2349 passed, 12 skipped** trong
+  970,63 giây. Cả 12 ca skip do thiếu Tesseract trên Windows đã đạt trong Linux;
+  1 deprecation warning Starlette/httpx hiện hữu được giữ nguyên.
+- VERIFIED: n8n 2.49.7 cô lập nạp/publish đủ năm workflow; W3 HMAC/ACK/sai chữ
+  ký/timestamp cũ đạt. Bản demo có 2 CV cần kiểm tra và lịch Google mô phỏng.
+- NOT TESTED: Google OAuth/tài khoản thật, LLM/SMTP/Telegram bên ngoài, tải
+  production và CI/review độc lập. Chưa merge/push. Contract/spec và danh sách
+  file, lệnh, bằng chứng ở `docs/releases/upgrade-cv-review-calendar-2026-12-06.md`.
 
 ## AppSec Phase 2 · 2026-12-06 · review
 

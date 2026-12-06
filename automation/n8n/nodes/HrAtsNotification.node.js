@@ -10,6 +10,7 @@ const routes = {
   ],
   "/webhook/hr-ats/overdue": ["task.overdue"],
   "/webhook/hr-ats/daily-report": ["report.daily_ready"],
+  "/webhook/hr-ats/calendar": ["interview.calendar_changed"],
 };
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const levels = { high: "Cao", medium: "Trung bình", low: "Thấp", insufficient: "Chưa đủ dữ liệu" };
@@ -111,6 +112,18 @@ function authorizeRequest(headers, raw, path, secret, origin, now) {
     (event.event_type !== testEvent && !routes[path].includes(event.event_type))
   ) {
     return null;
+  }
+  if (path === "/webhook/hr-ats/calendar") {
+    if (event.event_type === testEvent && Object.keys(event.data).length === 0) {
+      return { event_id: event.event_id, event_type: testEvent };
+    }
+    const { interview_id: interview, revision } = event.data;
+    if (
+      Object.keys(event.data).sort().join(",") !== "interview_id,revision" ||
+      typeof interview !== "string" || !idPattern.test(interview) ||
+      !Number.isSafeInteger(revision) || revision < 1
+    ) return null;
+    return { event_id: event.event_id, event_type: event.event_type, interview_id: interview };
   }
   const message = renderMessage(event, origin);
   return message ? { event_id: event.event_id, message } : null;

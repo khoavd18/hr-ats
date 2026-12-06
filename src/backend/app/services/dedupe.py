@@ -62,11 +62,16 @@ def save_candidate(
     phones: list[str],
     retention_until: date,
     source: CandidateSource = CandidateSource.upload,
+    verified_candidate_id: UUID | None = None,
 ) -> Candidate:
     candidate = match_candidate(session, emails=emails, phones=phones)
+    if verified_candidate_id is not None and (
+        candidate is None or candidate.id != verified_candidate_id
+    ):
+        raise IdentityConflict(unverified=True)
     # Contacts inside an unsolicited attachment are claims, not proof of ownership.
     # Retain the intake file for HR review; do not mutate or attach an existing identity.
-    if candidate is not None and source == CandidateSource.email:
+    if candidate is not None and source == CandidateSource.email and verified_candidate_id is None:
         raise IdentityConflict(unverified=True)
     if candidate is None:
         candidate = Candidate(full_name=parsed.full_name or "Chưa xác định", source=source)

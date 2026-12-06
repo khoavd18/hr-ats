@@ -95,6 +95,9 @@ jobs:
       - name: Tests
         run: npm test
 
+      - name: n8n calendar contracts
+        run: node --test ../../automation/n8n/tests/calendar.test.cjs
+
       - name: Build
         env:
           NEXT_TELEMETRY_DISABLED: "1"

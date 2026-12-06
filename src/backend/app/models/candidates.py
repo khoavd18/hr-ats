@@ -77,6 +77,8 @@ class CvFile(RecordMixin, SoftDeleteMixin, Base):
     __table_args__ = (
         CheckConstraint("size_bytes >= 0", name="ck_cv_files_size"),
         CheckConstraint("page_count > 0", name="ck_cv_files_page_count"),
+        CheckConstraint("review_revision >= 0", name="ck_cv_files_review_revision"),
+        Index("ix_cv_files_review_queue", "status", "created_at", "id"),
     )
 
     candidate_id: Mapped[UUID | None] = mapped_column(ForeignKey("candidates.id"), index=True)
@@ -107,3 +109,11 @@ class CvFile(RecordMixin, SoftDeleteMixin, Base):
     parse_prompt_version: Mapped[str | None] = mapped_column(String(100))
     uploaded_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     job_id: Mapped[UUID | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    processing_code: Mapped[str | None] = mapped_column(String(64))
+    review_text: Mapped[str | None] = mapped_column(Text)
+    review_candidate_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("candidates.id"), index=True
+    )
+    reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_revision: Mapped[int] = mapped_column(server_default=text("0"))

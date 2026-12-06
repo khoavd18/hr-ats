@@ -245,6 +245,8 @@ def _family(session: Session, candidate_id: UUID) -> list[UUID]:
 
 
 def freeze_candidate(session: Session, candidate_id: UUID, now: datetime) -> None:
+    from app.services.calendar_sync import freeze_calendars
+
     _privacy_lock(session)
     # Same identity lock as merge/parse; the family cannot change while frozen.
     session.execute(select(func.pg_advisory_xact_lock(0x4356, 10)))
@@ -268,6 +270,7 @@ def freeze_candidate(session: Session, candidate_id: UUID, now: datetime) -> Non
     # CVs received before now but not yet parsed cannot be found by candidate
     # id; keyed contact markers let the worker erase them instead (review F1).
     record_erased_contacts(session, first_freeze, now)
+    freeze_calendars(session, [row.id for row in first_freeze])
     # Durable denial of access even if storage is unavailable or the process dies.
     session.commit()
 
@@ -296,7 +299,7 @@ def purge_candidate(
         files = list(
             session.scalars(
                 select(CvFile)
-                .where(CvFile.candidate_id.in_(ids))
+                .where(or_(CvFile.candidate_id.in_(ids), CvFile.review_candidate_id.in_(ids)))
                 .order_by(CvFile.id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
@@ -318,12 +321,14 @@ def purge_candidate(
         # Preserve deleted_at on historical facts so KPI populations do not change.
         session.execute(
             update(CvFile)
-            .where(CvFile.candidate_id.in_(ids))
+            .where(or_(CvFile.candidate_id.in_(ids), CvFile.review_candidate_id.in_(ids)))
             .values(
                 storage_key=None,
                 original_filename=None,
                 sha256=None,
                 extracted_text=None,
+                review_text=None,
+                processing_code=None,
                 parsed_json=null(),
                 error=None,
             )
@@ -347,7 +352,9 @@ def purge_candidate(
         session.execute(
             update(Interview)
             .where(Interview.application_id.in_(apps))
-            .values(feedback=None, location_or_link=None, interviewers=null())
+            .values(
+                feedback=None, location_or_link=None, interviewers=null(), calendar_meeting_url=None
+            )
         )
         session.execute(
             update(Offer).where(Offer.application_id.in_(apps)).values(notes=None, salary=None)

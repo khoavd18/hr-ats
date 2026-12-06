@@ -6,6 +6,15 @@ Scope và quyền hiện hành của tài khoản bảo trợ đều được ki
 của trình duyệt vẫn yêu cầu session và CSRF hiện hành. Audit chỉ giữ ID
 token, scope và kết quả cấp quyền.
 
+T41/T44 (VERIFIED: người dùng duyệt 2026-12-06): xem [spec 10](10-cv-review-calendar.md).
+Text hiệu chỉnh là dữ liệu CV và phải qua guard PII như file gốc. Khớp email từ
+nguồn nhận tự động chỉ được cập nhật hồ sơ sau khi HR xác nhận đúng target,
+worker kiểm lại danh tính và quyền hiện hành; không suy diễn consent. Google
+chỉ nhận metadata lịch tối thiểu, không có liên hệ/CV/ghi chú. Freeze hồ sơ xóa
+link Meet ngay, ghi outbox gỡ lịch kể cả khi endpoint đang tạm tắt; receipt cũ
+không thể ghi lại link. OAuth chỉ ở credential n8n, scope ATS `calendar:sync`
+không cấp quyền upload CV, đổi stage hoặc gửi email.
+
 CV là dữ liệu cá nhân, thuộc phạm vi Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP. Phần pháp lý cần pháp chế xác nhận trước khi chạy thật; code phải sẵn các cơ chế dưới đây.
 
 ## Phân quyền

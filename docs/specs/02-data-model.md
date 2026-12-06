@@ -264,3 +264,7 @@ bổ sung ở task sở hữu bảng T21–T23/T25 (câu hỏi #66), không thê
 T21 bổ sung initial stage hired và 5 interview/10 offer/5 placement giả cho
 seed mới, cùng initial StageEvent. Chỉ tạo trong lúc khởi tạo lịch sử lần đầu;
 không thêm ngược hoặc ghi đè các hồ sơ có lịch sử/chỉnh sửa HR từ trước.
+
+T41/T44 bổ sung revision/link lịch vào `interviews` và metadata duyệt vào
+`cv_files` qua migration 0015/0016 mới. Không đổi enum trạng thái hoặc lịch sử
+migration cũ. Contract và ràng buộc tại [spec 10](10-cv-review-calendar.md).

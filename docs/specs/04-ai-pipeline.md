@@ -349,3 +349,14 @@ quyền ở contract T16 spec 03; không thêm bước AI hoặc schema.
 - `eval/run_score_eval.py`: so `ai_level` với nhãn; precision@10, mức đồng thuận (Cohen's kappa); chạy được trên bộ công khai (xem `docs/research/datasets.md`) và trên bộ CV nội bộ đã ẩn danh đặt ngoài repo (`EVAL_DATA_DIR`).
 - `eval/run_bias_check.py`: cùng một CV, thay tên nam/nữ và các tên vùng miền khác nhau → mức chênh `ai_score`; báo cáo nếu chênh > 5 điểm.
 - Kết quả ghi `src/ai/var/reports/<ngày>-<model>-<prompt_version>.md`. Đổi model hoặc prompt phải chạy lại.
+
+## T44 · Tiếp nhận lại sau kiểm tra của HR
+
+Text trích xuất được giữ cục bộ khi xử lý thất bại để HR kiểm tra. Candidate,
+parsed JSON, embedding và application vẫn rollback trong savepoint. `review_text`
+chỉ là bản hiệu chỉnh; file/hash/nguồn gốc được giữ. Bản hiệu chỉnh tiếp tục qua
+mọi bước che dữ liệu/guard trước adapter, không là đường bỏ qua H2.
+
+Ngoại lệ H1 chỉ cho target được HR xác nhận rõ ràng, có audit và quyền hiện hành;
+worker kiểm lại trước khi lưu. Liên hệ gốc cũng được đối chiếu marker xóa dù HR
+đã chỉnh liên hệ. [Spec 10](10-cv-review-calendar.md).

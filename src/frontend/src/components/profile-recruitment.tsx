@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { InterviewCalendar } from "@/components/interview-calendar";
 import { Input } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
 import type { Interview, Offer, Placement, RecruitmentRecords } from "@/lib/recruitment-types";
@@ -107,6 +108,7 @@ function InterviewResult({
   busy: boolean;
   download: (id: string) => void;
 }) {
+  const [rescheduling, setRescheduling] = useState(false);
   return (
     <article className="space-y-3 rounded-md border p-3">
       <h3 className="font-medium">
@@ -145,6 +147,57 @@ function InterviewResult({
           {t("recruitment.cancelInterview")}
         </Button>
       )}
+      {row.calendar_revision !== undefined && (
+        <InterviewCalendar id={row.id} revision={row.calendar_revision} />
+      )}
+      {row.result === "pending" && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => setRescheduling(!rescheduling)}
+        >
+          {t(rescheduling ? "common.cancel" : "calendar.reschedule")}
+        </Button>
+      )}
+      {row.result === "pending" && rescheduling && (
+        <form
+          aria-label={`${t("calendar.reschedule")} ${row.round}`}
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const saved = await save(`/interviews/${row.id}`, {
+              scheduled_at: `${data.get("scheduled_at")}:00+07:00`,
+              duration_minutes: Number(data.get("duration_minutes")),
+            });
+            if (saved) setRescheduling(false);
+          }}
+        >
+          <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+            <Field label={t("recruitment.scheduledAt")}>
+              <Input
+                name="scheduled_at"
+                type="datetime-local"
+                required
+                defaultValue={vietnamInput(row.scheduled_at)}
+              />
+            </Field>
+            <Field label={t("recruitment.duration")}>
+              <Input
+                name="duration_minutes"
+                type="number"
+                min={1}
+                max={1440}
+                defaultValue={row.duration_minutes}
+                required
+              />
+            </Field>
+            <Button type="submit" variant="outline">
+              {t("calendar.reschedule")}
+            </Button>
+          </fieldset>
+        </form>
+      )}
       <form
         aria-label={`${t("recruitment.resultForm")} ${row.round}`}
         onSubmit={async (event) => {
@@ -181,6 +234,20 @@ function InterviewResult({
       </form>
     </article>
   );
+}
+
+function vietnamInput(value: string): string {
+  const parts = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
 
 function OfferForm({

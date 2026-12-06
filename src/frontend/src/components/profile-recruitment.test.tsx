@@ -114,6 +114,25 @@ async function schedule() {
   await user.click(form.getByRole("button", { name: t("recruitment.schedule") }));
 }
 
+it("reschedules an interview in Vietnam time through an explicit edit form", async () => {
+  show();
+  await schedule();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: t("calendar.reschedule") }));
+  const form = within(screen.getByRole("form", { name: `${t("calendar.reschedule")} 1` }));
+  const input = form.getByLabelText(t("recruitment.scheduledAt"));
+  expect(input).toHaveValue("2026-11-10T09:30");
+  await user.clear(input);
+  await user.type(input, "2026-12-10T14:45");
+  await user.click(form.getByRole("button", { name: t("calendar.reschedule") }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/interviews/interview", {
+      method: "PATCH",
+      body: JSON.stringify({ scheduled_at: "2026-12-10T14:45:00+07:00", duration_minutes: 60 }),
+    }),
+  );
+});
+
 it("schedules in Vietnam time, saves result/feedback, downloads calendar and offers undo", async () => {
   show();
   await schedule();

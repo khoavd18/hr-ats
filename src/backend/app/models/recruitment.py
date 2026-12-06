@@ -20,6 +20,11 @@ class Interview(RecordMixin, SoftDeleteMixin, Base):
             "result IN ('pending', 'pass', 'fail', 'no_show')", name="ck_interviews_result"
         ),
         CheckConstraint("jsonb_typeof(interviewers) = 'array'", name="ck_interviews_interviewers"),
+        CheckConstraint(
+            "calendar_revision >= 0 AND calendar_synced_revision >= 0 "
+            "AND calendar_synced_revision <= calendar_revision",
+            name="ck_interviews_calendar_revision",
+        ),
     )
 
     application_id: Mapped[UUID] = mapped_column(ForeignKey("applications.id"), index=True)
@@ -32,6 +37,9 @@ class Interview(RecordMixin, SoftDeleteMixin, Base):
     )
     result: Mapped[str] = mapped_column(String(10), server_default=text("'pending'"))
     feedback: Mapped[str | None] = mapped_column(Text)
+    calendar_revision: Mapped[int] = mapped_column(server_default=text("0"))
+    calendar_synced_revision: Mapped[int] = mapped_column(server_default=text("0"))
+    calendar_meeting_url: Mapped[str | None] = mapped_column(String(200))
 
 
 class Offer(RecordMixin, SoftDeleteMixin, Base):
