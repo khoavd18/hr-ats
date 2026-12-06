@@ -46,6 +46,13 @@ ASSUMED (#34–#35): tái dùng validation T07; từ chối PDF mã hoá hoặc 
 học với gutter ít nhất 12 point; giữ heading/footer bắc qua cột và tách block/line
 bị MuPDF gộp giữa cột. Đây là heuristic, chưa bảo đảm mọi bố cục CV thực tế.
 
+AppSec Phase 2: giới hạn kỹ thuật bổ sung là 256 block bố cục/trang, 64 gutter
+ứng viên/lượt chia, 4096 span/trang và 200.000 ký tự/file. Kiểm giới hạn trước
+các vòng lặp bố cục và khi tích lũy text; vượt giới hạn trả `CV_TOO_COMPLEX`.
+Task `process_cv_file` có soft/hard deadline 240/300 giây trên worker Linux
+prefork. Windows `-P solo` không thay thế cơ chế deadline của production.
+Đây là mặc định phòng vệ, chưa phải ngưỡng nghiệm thu chất lượng CV thật.
+
 ## 2. Che trước khi gửi (`hr_ats_ai/redact.py`)
 - Tìm email (regex) và số điện thoại Việt Nam/quốc tế (regex cho `0xxxxxxxxx`, `+84`, có dấu cách/chấm/gạch), lưu giá trị gốc vào biến cục bộ, thay trong text bằng `[EMAIL]`, `[PHONE]`.
 - Giá trị gốc được ghi thẳng vào `candidates.email/phone`, không bao giờ gửi cho LLM.
@@ -61,8 +68,11 @@ regex địa chỉ thông dụng với domain có dấu chấm; chưa xử lý �
 (EAI) hoặc email bị OCR tách chữ. Không thay tên/tuổi/địa chỉ ở bước này.
 
 ## 3. Parse CV (`hr_ats_ai/parse.py`)
-Gửi text đã che ở bước 2. Tách thành 3 lời gọi song song (theo paper Layout-Aware, xem `docs/research/papers.md`):
-- `basic`: họ tên, vị trí hiện tại, địa điểm, số năm kinh nghiệm, ngôn ngữ
+Trước khi render prompt, `parse_cv` đọc nhãn họ tên/địa điểm tại local rồi
+ẩn danh tên, ngày sinh, giới tính, địa chỉ và liên hệ. Họ tên/địa điểm trả về
+được lấy từ local, không dùng suy đoán của provider. Nhãn không rõ trả `null`.
+Tách thành 3 lời gọi song song (theo paper Layout-Aware, xem `docs/research/papers.md`):
+- `basic`: vị trí hiện tại, số năm kinh nghiệm, ngôn ngữ; giữ schema tương thích nhưng bỏ qua danh tính do provider trả
 - `experience`: danh sách kinh nghiệm `{company, title, start, end, description}` và học vấn `{school, degree, major, start, end}`
 - `skills`: danh sách kỹ năng đã chuẩn hoá (chữ thường, gộp đồng nghĩa phổ biến)
 
@@ -76,7 +86,8 @@ session DB vào thread. Retry/validate do adapter T09 đảm nhiệm, không nh�
 retry ở tầng parse; một phần lỗi thì không trả kết quả thiếu phần.
 
 ## 4. Chống trùng (`services/dedupe.py`)
-- Khớp tuyệt đối: cùng email hoặc cùng phone chuẩn hoá → gắn file vào ứng viên cũ, cập nhật thông tin mới nhất.
+- Khớp tuyệt đối khi HR chủ động upload: cùng email hoặc cùng phone chuẩn hoá → gắn file vào ứng viên cũ, cập nhật thông tin mới nhất.
+- Ngoại lệ bảo mật cho CV nhận qua email: liên hệ trong attachment chưa được xác minh không cấp quyền ghi đè Candidate đã có. File khác hash nhưng trùng liên hệ chuyển `failed` với thông báo HR kiểm tra; giữ file, không gắn vào người cũ, không đổi liên hệ/thời hạn lưu và không gửi receipt. HR kiểm tra rồi chủ động tiếp nhận lại. Không thêm luồng tự duyệt danh tính.
 - Không có email/phone: cosine embedding > 0.95 **và** tên chuẩn hoá (bỏ dấu, chữ thường) trùng → đánh dấu "có thể trùng" để người dùng gộp, không tự gộp.
 - Cùng `sha256` file → không xử lý lại, trả về bản ghi cũ.
 
@@ -92,8 +103,8 @@ retry ở tầng parse; một phần lỗi thì không trả kết quả thiếu
   Không lưu/log exception gốc; lỗi OCR local giữ thông báo an toàn T08. DB mất
   kết nối hoàn toàn vẫn cần phục hồi DB trước khi ghi được trạng thái.
 - File thành công lưu text gốc trích cục bộ, method/page_count, parsed_json không
-  liên hệ, parse_model và parse_prompt_version. Chỉ text đã che email/SĐT được
-  đưa vào cả ba prompt. Email lowercase, phone canonical từ bước 2 được ghi thẳng
+  liên hệ, parse_model và parse_prompt_version. Chỉ text qua `prepare_cv_for_ai`
+  được đưa vào cả ba prompt. Email lowercase, phone canonical từ bước 2 được ghi thẳng
   Candidate; không lấy liên hệ do LLM sinh.
 - `match_candidate` xét mọi liên hệ trích được, bỏ Candidate đã xoá/đã gộp.
   Một advisory transaction lock chung trong namespace riêng nối khâu tìm và ghi

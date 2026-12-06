@@ -4,6 +4,7 @@ Agent ghi câu hỏi phát sinh vào đây (kèm task id và mặc định đã 
 
 | # | Task | Câu hỏi | Mặc định đang dùng | Trả lời |
 |---|---|---|---|---|
+| 119 | AppSec Phase 2 | Intake email được ghi đè danh tính không, và giới hạn xử lý CV là gì? | VERIFIED: theo phạm vi H1/H2 đã được người dùng duyệt, CV email khác hash khớp Candidate cũ phải chờ HR kiểm tra, không tự cập nhật. Danh tính parse tại local; chặn dữ liệu nhạy cảm nhận diện được trước adapter. ASSUMED: giới hạn kỹ thuật 256 block, 64 gutter, 4096 span/trang, 200.000 ký tự/file, soft/hard deadline 240/300 giây; chưa benchmark tải production. | Giữ nguyên migration đã áp dụng; xem docs/security/remediation-2026-12-06.md. |
 | 117 | T34 | Dùng kênh chat, bộ ứng dụng văn phòng và nguồn CV nào cho lộ trình T35–T43? | Chỉ dùng dữ liệu giả cho đến khi chốt nguồn và phê duyệt phần có CV. | HR dùng Gmail và Zalo. Demo và báo cáo W4 qua Telegram. Chưa xác nhận Google Workspace hay nguồn CV. |
 | 118 | T36, T39, T40 | W1/W2 gửi khi nào, W4 gửi số liệu gì và token cần các quyền nào? | ASSUMED: W1 báo chấm CV xong, W2 báo đổi stage và lịch phỏng vấn, W4 theo báo cáo tổng hợp. | Scope tạo việc, đọc báo cáo tổng hợp, tải CV. Tải CV cần T42 được duyệt. |
 | 116 | T34 | Dùng dịch vụ n8n nào và gửi cho ai ở lần tích hợp đầu? | ASSUMED: W5, một tài khoản ATS chọn bằng UUID và một chat Telegram riêng. Quá hạn là việc mở có `due_at` trước lúc tạo nhắc. Dùng Header Auth của lab local. | Đã chốt n8n Community Edition chạy local cho dự án cá nhân. Telegram đã gửi thành công với dữ liệu giả. |

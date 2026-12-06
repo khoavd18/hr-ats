@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from hr_ats_ai.anonymize import CVPrivacyError
 from hr_ats_ai.extract import ExtractionError, extract_text
 from hr_ats_ai.llm import get_llm_client
 from hr_ats_ai.parse import parse_cv
@@ -75,7 +76,7 @@ def create_and_score_application(
     return application.id
 
 
-@celery_app.task(name="process_cv_file")
+@celery_app.task(name="process_cv_file", soft_time_limit=240, time_limit=300)
 def process_cv_file(cv_file_id: str) -> None:
     application_id: UUID | None = None
     try:
@@ -175,6 +176,9 @@ def process_cv_file(cv_file_id: str) -> None:
             # ExtractionError is produced locally with fixed Vietnamese messages.
             cv_file.status = ProcessingStatus.failed
             cv_file.error = exc.message
+        except CVPrivacyError as exc:
+            cv_file.status = ProcessingStatus.failed
+            cv_file.error = str(exc)  # Fixed local message; never includes the rejected content.
         except IdentityConflict as exc:
             cv_file.status = ProcessingStatus.failed
             cv_file.error = exc.message

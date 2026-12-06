@@ -29,7 +29,7 @@ if TEST_URL.drivername != "postgresql+psycopg":
 os.environ.update(
     APP_ENV="test",
     DATABASE_URL=TEST_URL.render_as_string(hide_password=False),
-    REDIS_URL="redis://127.0.0.1:6379/15",
+    REDIS_URL=os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:6379/15"),
     SECRET_KEY="t04-synthetic-signing-key-for-tests-only",
     LLM_PROVIDER="fake",
     EMBEDDING_PROVIDER="fake",

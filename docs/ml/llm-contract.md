@@ -11,6 +11,21 @@ Mọi giá trị UNKNOWN phải được người phụ trách chốt; không t�
 | Model embedding | UNKNOWN (cần hỗ trợ tiếng Việt + tiếng Anh) |
 | Phiên bản prompt | Lưu trong `src/ai/hr_ats_ai/prompt_templates/`, mỗi lần đổi tăng version |
 
+## Ranh giới dữ liệu CV sau AppSec Phase 2
+
+VERIFIED: parse, embedding và scoring đều gọi `prepare_cv_for_ai` trước khi
+truyền nội dung tới adapter. Họ tên/địa điểm có nhãn được đọc tại local; dữ liệu
+danh tính do provider trả không được dùng thay thế. Scoring kiểm lại cả nội dung
+đã lưu từ phiên bản cũ. Che cả tên không gắn nhãn sau tiêu đề CV trước phần
+chuyên môn, cùng các nhãn địa điểm Việt/Anh (`Địa chỉ`, `Địa điểm`, `Location`,
+`City`). Khi nhận diện nhãn CCCD/hộ chiếu/tài khoản/sức khỏe,
+chuỗi số định danh dài hoặc một số cách tự khai bệnh sử, dừng trước adapter và
+yêu cầu HR kiểm tra/ẩn danh; không gửi phần còn lại của tài liệu để thử đoán.
+
+Bộ nhận diện dùng quy tắc VI/EN, không phải NER hay chứng nhận loại bỏ mọi PII
+trong văn bản tùy ý. Nhà cung cấp, model và chính sách dữ liệu thật vẫn phải được
+phê duyệt như bảng trên. Không đổi nội dung prompt hoặc phiên bản prompt ở lượt sửa này.
+
 ## Các tác vụ LLM
 1. **Parse CV** → JSON theo schema cố định (thông tin liên hệ, học vấn, kinh nghiệm, kỹ năng, ngôn ngữ, số năm KN). Tách thành nhiều prompt nhỏ theo nhóm thông tin.
 2. **Chấm điểm CV theo Job** → mức Cao / Trung bình / Thấp + điểm 0–100, đạt/không từng tiêu chí bắt buộc, 2–3 lý do, cờ cảnh báo.

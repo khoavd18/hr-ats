@@ -49,6 +49,17 @@
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
 
+## AppSec Phase 2 · 2026-12-06 · review
+
+- VERIFIED: khắc phục H1–H3, M1, L1 trong phạm vi người dùng duyệt; giữ nguyên
+  migration đã áp dụng. Không đổi trạng thái các task đã merge.
+- VERIFIED: frontend lint/typecheck/build, 173 Vitest, audit 0 vulnerabilities;
+  backend Ruff/mypy, nhóm hồi quy và 12 ca OCR trên Linux đạt; n8n 2.49.7 chạy
+  bốn workflow cô lập với Telegram giả và kiểm HMAC/ACK/replay đạt.
+- VERIFIED: backend toàn bộ 2244 passed/12 skipped (745,24 giây); 12 ca skip
+  OCR trên Windows đều đạt khi chạy riêng trên Linux. Chi tiết và danh sách file:
+  `docs/security/remediation-2026-12-06.md`. Chưa review/merge thay đổi này.
+
 ## T34 · 2026-11-25 · Hồi quy kiểm thử webhook n8n
 
 - VERIFIED: [CI trên `main`](https://github.com/khoavd18/hr-ats/actions/runs/44769531392)
