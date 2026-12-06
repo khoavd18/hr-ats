@@ -47,7 +47,8 @@ def test_real_evidence_preserves_judgment_and_does_not_mutate_adapter_output(res
     assert scored.model == "synthetic-model" and scored.prompt_version == "v1"
     call = client.complete_json.call_args.kwargs
     payload = json.loads(call["user"])
-    assert payload["anonymized_text"] == TEXT
+    # The provider boundary re-redacts legacy text and normalizes outer whitespace.
+    assert payload["anonymized_text"] == TEXT.strip()
     assert payload["must_have"] == ["Python"] and call["temperature"] == 0
     assert call["schema"] is ScoreOutput
     assert TEXT not in repr(scored)

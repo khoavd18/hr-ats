@@ -23,7 +23,7 @@ services:
 
   n8n:
     profiles: [automation]
-    image: hr-ats-n8n:2.48.6
+    image: hr-ats-n8n:2.49.7
     build: ./automation/n8n
     depends_on:
       n8n-db:

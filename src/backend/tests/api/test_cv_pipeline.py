@@ -405,7 +405,8 @@ def test_persistence_constraint_failure_rolls_back_and_does_not_leak_output(
         def complete_json(self, **kwargs):
             output = super().complete_json(**kwargs)
             if hasattr(output, "full_name"):
-                return output.model_copy(update={"full_name": "synthetic-private-name" * 20})
+                # Identity now stays local; exercise a provider-owned field's DB limit.
+                return output.model_copy(update={"current_title": "synthetic-private-name" * 20})
             return output
 
     monkeypatch.setattr(tasks, "get_llm_client", lambda settings: OversizedFake())

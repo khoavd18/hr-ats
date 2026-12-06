@@ -26,7 +26,8 @@ def test_three_parts_run_concurrently_with_real_prompts_and_merge():
     result = parse_cv(TEXT, client=ParallelLLM())
     assert {call["schema"] for call in calls} == {ParseBasic, ParseExperience, ParseSkills}
     assert all(call["temperature"] == 0 for call in calls)
-    assert all(json.loads(call["user"])["cv_text"] == TEXT for call in calls)
+    assert all("Nhân vật giả" not in json.loads(call["user"])["cv_text"] for call in calls)
+    assert all("Python" in json.loads(call["user"])["cv_text"] for call in calls)
     assert result.parsed.full_name == "Nhân vật giả"
     assert result.parsed.skills == ["javascript", "python"]
     assert result.parsed.education == result.parsed.experiences == []

@@ -34,7 +34,7 @@ def _mask_name(text: str, name: str) -> str:
 _NAME_LABEL = re.compile(r"^\s*(?:ho(?: va)? ten|full name|name)\s*[:：]\s*", re.I)
 _PRIVATE_LABEL = re.compile(
     r"(?:^|[|;•])\s*(?:ngay sinh|nam sinh|sinh ngay|sinh nam|tuoi|gioi tinh|"
-    r"tinh trang hon nhan|hon nhan|dia chi(?: nha| thuong tru| hien tai)?|"
+    r"tinh trang hon nhan|hon nhan|dia chi(?: nha| thuong tru| hien tai)?|dia diem|location|city|"
     r"noi o|noi cu tru|ho khau|date of birth|birth date|dob|year of birth|age|"
     r"gender|sex|marital status|home address|address|residence)\b"
     r"(?:\s*[:：=\-]|\s+(?=\d)|\s*$)",
@@ -52,6 +52,78 @@ _SOCIAL_URL = re.compile(
     r"(?:/[^\s<>]*)?(?![\w.])"
 )
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", re.I)
+_PROFESSIONAL_SECTION = re.compile(
+    r"^\s*(?:ky nang|skills?|kinh nghiem(?: lam viec)?|work experience|experience|"
+    r"hoc van|education|ngon ngu|languages?|du an|projects?|chung chi|certifications?|"
+    r"chuc danh|vi tri hien tai|current title|so nam kinh nghiem|years of experience)"
+    r"(?:\s*[:：]|\s*$)",
+    re.I,
+)
+
+# Reject these documents instead of guessing how many following lines are private.
+# Match personal-field labels and self-disclosures, not professional terms such as
+# "healthcare software" or "medical device engineering".
+_RESTRICTED = re.compile(
+    r"(?:^|[\n|;•])\s*(?:cccd|cmnd|can cuoc(?: cong dan)?|ho chieu|passport(?: number)?|"
+    r"identity (?:card|number)|national id|ssn|social security(?: number)?|"
+    r"so (?:tai khoan|tk)|bank account(?: number)?|account number|iban|"
+    r"suc khoe|tinh trang suc khoe|benh an|health(?: status)?|medical (?:condition|record)s?)"
+    r"\b(?:\s*[:：=\-]|\s*$)"
+    r"|\b(?:toi|i)\s+(?:duoc chan doan|mac benh|bi benh|have been diagnosed|was diagnosed)\b"
+    r"|\b(?:tien su benh|diagnosed with|medical history)\b"
+    r"|\b[a-z]{1,2}\d{7,9}\b|\b(?:\d[ \t]*){12,19}\b",
+    re.I,
+)
+
+
+class CVPrivacyError(ValueError):
+    def __init__(self) -> None:
+        super().__init__("CV cần được HR kiểm tra và ẩn danh trước khi xử lý AI.")
+
+
+def require_safe_cv(text: str) -> None:
+    """Fail closed on recognized forbidden data, including legacy scoring text."""
+    if _RESTRICTED.search(_fold(text)):
+        raise CVPrivacyError()
+
+
+def local_identity(text: str) -> tuple[str | None, str | None]:
+    """Read explicit VI/EN identity labels locally; never ask a provider to infer them."""
+    values: dict[str, str] = {}
+    lines = unicodedata.normalize("NFC", text).splitlines()
+    for index, line in enumerate(lines):
+        folded = _fold(line)
+        field = "full_name" if _NAME_LABEL.match(folded) else None
+        if re.match(
+            r"^\s*(?:dia chi(?: nha| thuong tru| hien tai)?|dia diem|location|city|"
+            r"home address|address)\s*[:：]",
+            folded,
+        ):
+            field = "location"
+        if field is None:
+            continue
+        value = re.split(r"[:：]", line, maxsplit=1)[1].strip()
+        if not value and index + 1 < len(lines):
+            value = lines[index + 1].strip()
+        value = re.split(r"[|;•]", value, maxsplit=1)[0].strip()
+        if value:
+            values.setdefault(field, value)
+    return values.get("full_name"), values.get("location")
+
+
+def prepare_cv_for_ai(text: str, full_name: str | None) -> str:
+    text, _, _ = redact_contacts(text)
+    require_safe_cv(text)
+    text = anonymize(text, full_name)
+    # A generic CV heading (or an old redaction of that heading) must not hide
+    # the next unlabeled name from the header heuristic. Never infer an identity.
+    for line in text.splitlines():
+        header = line.strip()
+        if _PROFESSIONAL_SECTION.match(_fold(header)):
+            break
+        if re.fullmatch(r"[^\W\d_]+(?:[ \t]+[^\W\d_]+){1,5}", header):
+            text = _mask_name(text, header)
+    return text
 
 
 def anonymize(text: str, full_name: str | None) -> str:

@@ -22,6 +22,10 @@ OCR_DPI = 300
 OCR_TIMEOUT_SECONDS = 60
 MAX_OCR_PIXELS = 25_000_000
 MAX_PDF_PAGES = 100
+MAX_LAYOUT_BLOCKS = 256
+MAX_LAYOUT_GUTTERS = 64
+MAX_PDF_SPANS = 4096
+MAX_EXTRACTED_CHARS = 200_000
 
 
 class ExtractionError(AppError):
@@ -57,11 +61,17 @@ def _reading_order(blocks: list[_Block]) -> list[_Block]:
     indentation in an ordinary paragraph as another column. Otherwise retain
     top-to-bottom order. This is a geometric heuristic, not a layout model.
     """
+    if len(blocks) > MAX_LAYOUT_BLOCKS:
+        raise ExtractionError("CV_TOO_COMPLEX", "CV quá phức tạp. Vui lòng gửi bản đơn giản hơn.")
     candidates = set()
     for left in blocks:
         for right in blocks:
             if left.x1 + 12 <= right.x0 and min(left.y1, right.y1) > max(left.y0, right.y0):
                 candidates.add((left.x1 + right.x0) / 2)
+                if len(candidates) > MAX_LAYOUT_GUTTERS:
+                    raise ExtractionError(
+                        "CV_TOO_COMPLEX", "CV quá phức tạp. Vui lòng gửi bản đơn giản hơn."
+                    )
     best = None
     best_score = 0
     for gutter in sorted(candidates):
@@ -94,6 +104,8 @@ def _reading_order(blocks: list[_Block]) -> list[_Block]:
 
 
 def _normalize(text: str) -> str:
+    if len(text) > MAX_EXTRACTED_CHARS:
+        raise ExtractionError("CV_TOO_COMPLEX", "Nội dung CV vượt giới hạn xử lý.")
     lines = [" ".join(line.split()) for line in unicodedata.normalize("NFC", text).splitlines()]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
@@ -149,6 +161,8 @@ def _require_ocr() -> None:
 
 def _pdf_blocks(page: pymupdf.Page) -> list[_Block]:
     blocks = []
+    spans = 0
+    characters = 0
     flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
     for block in page.get_text("dict", flags=flags)["blocks"]:
         if block["type"] != 0:
@@ -159,6 +173,10 @@ def _pdf_blocks(page: pymupdf.Page) -> list[_Block]:
             # Split a line at a geometric gap between spans before ordering it.
             groups: list[list[dict]] = []
             for span in line["spans"]:
+                spans += 1
+                characters += len(span["text"])
+                if spans > MAX_PDF_SPANS or characters > MAX_EXTRACTED_CHARS:
+                    raise ExtractionError("CV_TOO_COMPLEX", "Nội dung CV vượt giới hạn xử lý.")
                 if not groups or span["bbox"][0] > groups[-1][-1]["bbox"][2] + 12:
                     groups.append([])
                 groups[-1].append(span)
@@ -174,6 +192,8 @@ def _pdf_blocks(page: pymupdf.Page) -> list[_Block]:
                             text,
                         )
                     )
+                    if len(lines) > MAX_LAYOUT_BLOCKS:
+                        raise ExtractionError("CV_TOO_COMPLEX", "CV quá phức tạp để đọc bố cục.")
         if any(
             left.x1 + 12 <= right.x0 and min(left.y1, right.y1) > max(left.y0, right.y0)
             for left in lines
@@ -183,11 +203,14 @@ def _pdf_blocks(page: pymupdf.Page) -> list[_Block]:
         elif lines:
             x0, y0, x1, y1 = block["bbox"]
             blocks.append(_Block(x0, y0, x1, y1, "\n".join(line.text for line in lines)))
+        if len(blocks) > MAX_LAYOUT_BLOCKS:
+            raise ExtractionError("CV_TOO_COMPLEX", "CV quá phức tạp để đọc bố cục.")
     return blocks
 
 
 def _extract_pdf(data: bytes) -> ExtractResult:
     pages = []
+    total_characters = 0
     method = ExtractionMethod.pdf_text
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         if doc.needs_pass or not 0 < doc.page_count <= MAX_PDF_PAGES:
@@ -202,6 +225,9 @@ def _extract_pdf(data: bytes) -> ExtractResult:
                 pixmap = page.get_pixmap(dpi=OCR_DPI, colorspace=pymupdf.csRGB, alpha=False)
                 text = _ocr(pixmap.tobytes("png"))
                 method = ExtractionMethod.ocr
+            total_characters += len(text)
+            if total_characters > MAX_EXTRACTED_CHARS:
+                raise ExtractionError("CV_TOO_COMPLEX", "Nội dung CV vượt giới hạn xử lý.")
             pages.append(text)
         return ExtractResult("\n\n".join(pages), method, doc.page_count)
 
