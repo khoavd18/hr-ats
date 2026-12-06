@@ -36,6 +36,7 @@ test("admin signs in, navigates, creates a user, changes role and locks access",
   for (const [label, path] of [
     ["nav.jobs", "/jobs"],
     ["nav.candidates", "/candidates"],
+    ["nav.cvReview", "/cv-review"],
     ["nav.tasks", "/tasks"],
     ["nav.reports", "/reports"],
     ["nav.settings", "/settings"],

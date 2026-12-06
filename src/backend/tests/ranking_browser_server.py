@@ -5,13 +5,13 @@ Run with ``uv run python -m tests.ranking_browser_server``. Creating
 """
 
 import os
-from datetime import date
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import uvicorn
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import BACKEND_ROOT, BACKEND_VAR_DIR, Settings, get_settings
 from app.core.db import build_engine, get_engine
+from tests.calendar_browser_receiver import FakeCalendar
 from tests.integration_browser_receiver import fake_integration_receiver
 
 
@@ -98,8 +99,9 @@ def main() -> None:
         raise RuntimeError("Remove the previous T14 stop file before starting")
     url = url.set(host="127.0.0.1", database=name)
     with (
-        fake_integration_receiver() as (integration_origin, integration_secret),
-        TemporaryDirectory(prefix="hr_ats_t14_") as directory,
+        FakeCalendar() as calendar,
+        fake_integration_receiver(calendar=calendar) as (integration_origin, integration_secret),
+        TemporaryDirectory(prefix="hr_ats_t14_", dir=BACKEND_VAR_DIR) as directory,
         psycopg.connect(
             **url.set(database="postgres").translate_connect_args(
                 database="dbname", username="user"
@@ -132,6 +134,7 @@ def main() -> None:
 
         engine = build_engine(get_settings().database_url)
         done = Event()
+        delivery = None
         try:
             with engine.begin() as connection:
                 config = Config(str(BACKEND_ROOT / "alembic.ini"))
@@ -167,11 +170,41 @@ def main() -> None:
                 from app.scripts.seed import seed_catalog
 
                 seed_catalog(session)
+                from tests.upgrade_browser_data import seed_upgrade
+
+                upgrade_info = seed_upgrade(session, directory, calendar)
             app = create_app()
 
             @app.post("/__e2e__/follow-up", status_code=204, include_in_schema=False)
             def run_followup(actor: CurrentUser) -> None:
                 generate_followup_tasks.delay()
+
+            @app.get("/__e2e__/upgrade-info", include_in_schema=False)
+            def upgrade_fixture(actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                return upgrade_info
+
+            @app.get("/__e2e__/calendar-state/{interview_id}", include_in_schema=False)
+            def calendar_fixture(interview_id: UUID, actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                return calendar.snapshot(interview_id)
+
+            def deliver_calendar_events():
+                from app.workers.integration_webhooks import deliver_next
+
+                while not done.wait(0.2):
+                    with Session(engine) as session:
+                        if not deliver_next(session, get_settings(), datetime.now(UTC)):
+                            continue
+
+            delivery = Thread(target=deliver_calendar_events, daemon=True)
+            delivery.start()
 
             server = uvicorn.Server(
                 uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False)
@@ -188,6 +221,8 @@ def main() -> None:
             server.run()
         finally:
             done.set()
+            if delivery is not None:
+                delivery.join(timeout=35)
             engine.dispose()
             get_engine(get_settings().database_url).dispose()
             # The identifier is created above in this process, never accepted from input.

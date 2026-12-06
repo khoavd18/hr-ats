@@ -12,9 +12,10 @@ from app.core.logging import redact
 from app.core.rate_limit import check_limit
 from app.models import User
 from app.reports import service as reports
+from app.schemas.calendar import CalendarReceipt, CalendarSnapshot
 from app.schemas.reports import ReportInput, SummaryReport
 from app.schemas.tasks import TaskCreate
-from app.services import tasks
+from app.services import calendar_sync, tasks
 from app.services.audit import record_audit
 from app.services.integration_tokens import ServiceScope, authenticate_token
 
@@ -63,6 +64,27 @@ def require_scope(scope: ServiceScope):
 
 CreateTaskSponsor = Annotated[User, Depends(require_scope("tasks:create"))]
 SummarySponsor = Annotated[User, Depends(require_scope("reports:summary"))]
+CalendarSponsor = Annotated[User, Depends(require_scope("calendar:sync"))]
+
+
+@router.get("/calendar/interviews/{interview_id}", response_model=CalendarSnapshot)
+def calendar_snapshot(
+    interview_id: UUID, response: Response, session: DB, sponsor: CalendarSponsor
+):
+    response.headers["Cache-Control"] = "no-store"
+    return calendar_sync.snapshot(session, sponsor, interview_id)
+
+
+@router.post("/calendar/interviews/{interview_id}/receipt")
+def calendar_receipt(
+    interview_id: UUID,
+    body: CalendarReceipt,
+    response: Response,
+    session: DB,
+    sponsor: CalendarSponsor,
+) -> dict[str, bool]:
+    response.headers["Cache-Control"] = "no-store"
+    return {"applied": calendar_sync.receive(session, sponsor, interview_id, body)}
 
 
 @router.post("/tasks", response_model=CreatedTask, status_code=201)

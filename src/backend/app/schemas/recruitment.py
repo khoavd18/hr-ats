@@ -124,6 +124,7 @@ class InterviewRead(RecordRead):
     interviewers: list[str]
     result: InterviewResult
     feedback: str | None
+    calendar_revision: int = 0
 
 
 class OfferRead(RecordRead):

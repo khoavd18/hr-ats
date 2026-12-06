@@ -294,6 +294,17 @@ docker system df -v
 
 ## Khắc phục sự cố thường gặp
 
+### Gói T41/T44 · CV cần kiểm tra và Google Calendar
+
+VERIFIED: dùng migration additive mới 0015/0016; không sửa 0001–0014. Chạy lệnh
+migrate chuẩn trước khi khởi động API/worker mới, build lại web và image n8n.
+Không downgrade schema để rollback ứng dụng; giữ schema và tắt tích hợp khi
+cần. Hướng dẫn OAuth, lịch riêng, service token và publish W3 ở
+[automation/n8n/README.md](../automation/n8n/README.md#w3--google-calendar-t41).
+Chi tiết hợp đồng và xóa dữ liệu ở [spec 10](specs/10-cv-review-calendar.md).
+Google thật NOT TESTED trong lượt phát triển; cần kết nối tài khoản được duyệt
+và đặt một lịch giả trước khi dùng cho lịch thật. Nút Gửi thử chỉ kiểm HMAC/ACK.
+
 | Vấn đề | Kiểm tra | Giải pháp |
 |---|---|---|
 | API không khởi động | `logs api` | Kiểm tra `DATABASE_URL`, `SECRET_KEY` trong `.env.prod` |

@@ -2,6 +2,9 @@
 
 > Dành cho cán bộ tuyển dụng (HR). Không cần kiến thức kỹ thuật.
 
+VERIFIED: mục 12–13 mô tả gói nâng cấp đã kiểm bằng CV giả; kết nối Google thật
+cần quản trị viên cấu hình trước khi HR sử dụng.
+
 ---
 
 ## Mục lục
@@ -17,6 +20,8 @@
 9. [Xuất danh sách ứng viên ra Excel](#9-xuất-danh-sách-ứng-viên-ra-excel)
 10. [Yêu cầu xoá dữ liệu ứng viên](#10-yêu-cầu-xoá-dữ-liệu-ứng-viên)
 11. [Câu hỏi thường gặp](#11-câu-hỏi-thường-gặp)
+12. [CV cần kiểm tra](#12-cv-cần-kiểm-tra)
+13. [Lịch phỏng vấn và Google Calendar](#13-lịch-phỏng-vấn-và-google-calendar)
 
 ---
 
@@ -74,6 +79,9 @@ Hệ thống sẽ:
 <!-- [ẢNH CHỤP MÀN HÌNH: giao diện tải CV] -->
 
 ---
+
+Nếu CV chưa xử lý được, mở **CV cần kiểm tra** trên menu để xem nguyên nhân và
+kiểm tra lại theo mục 12.
 
 ## 4. Đọc đánh giá AI
 
@@ -235,5 +243,36 @@ Nếu ứng viên yêu cầu xoá thông tin cá nhân (theo quy định bảo v
 
 ---
 
-*Phiên bản tài liệu: 1.0 · Cập nhật: 2026-11-10*
+## 12. CV cần kiểm tra
+
+1. Chọn **CV cần kiểm tra** trên menu. Lọc **Nguyên nhân** nếu cần.
+2. Nhấn **Kiểm tra** trên một dòng để xem file gốc và hướng dẫn xử lý.
+3. Nếu CV trùng liên hệ với hồ sơ đã có, đối chiếu cả hai trước khi tích ô
+   xác nhận. Chưa có quyền với hồ sơ đó thì nhờ trưởng nhóm hoặc quản trị viên.
+4. Nếu nội dung đọc sai hoặc có thông tin cá nhân không cần thiết, mở
+   **Hiệu chỉnh nội dung CV** để sửa. Giữ thông tin kỹ năng và kinh nghiệm.
+5. Sau khi sửa, nhấn **Kiểm tra hồ sơ trùng**, xem lại kết quả rồi nhấn
+   **Xác nhận xử lý lại**. File gốc được giữ nguyên.
+
+CV xử lý thành công sẽ rời hàng đợi. Nếu vẫn xuất hiện, mở lại để xem nguyên
+nhân mới. Thao tác này không thay đổi bằng chứng đồng ý hoặc quyết định tuyển dụng.
+
+## 13. Lịch phỏng vấn và Google Calendar
+
+1. Mở hồ sơ ứng tuyển, đặt lịch phỏng vấn như trước.
+2. Phần **Google Calendar** hiển thị đang chờ, đã đồng bộ hoặc chưa đồng bộ
+   được. Khi đã tạo Meet thành công, có nút **Mở Google Meet**.
+3. Cần đổi giờ thì chọn **Đổi lịch phỏng vấn**, nhập giờ mới và xác nhận.
+   Hệ thống cập nhật cùng một sự kiện trên Google.
+4. Nếu đồng bộ lỗi, nhờ quản trị viên kiểm tra kết nối rồi nhấn **Đồng bộ lại**.
+5. Hủy lịch trong ATS sẽ gửi yêu cầu gỡ sự kiện Google. Nếu kết nối đang tạm
+   tắt, yêu cầu gỡ được giữ lại để xử lý khi bật lại.
+
+Quản trị viên kết nối Google ở n8n rồi bật tại **Cài đặt → Tích hợp → Đồng bộ
+Google Calendar**. **Gửi thử** chỉ kiểm tra đường truyền; cần đặt một lịch giả
+để kiểm cả kết nối Google. Tài khoản thử hiện dùng Google mô phỏng nên link Meet
+mẫu không mở cuộc họp thật. Lịch Google không tự gửi thư mời; HR vẫn xem trước
+và xác nhận email trong ATS. Sửa trực tiếp trên Google không cập nhật ngược ATS.
+
+*Phiên bản tài liệu: 1.1 · Cập nhật: 2026-12-06*
 *Liên hệ hỗ trợ kỹ thuật: quản trị viên hệ thống của đơn vị bạn.*

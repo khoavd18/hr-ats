@@ -128,6 +128,23 @@ CASES = [
     Case("upload-bank", "POST", "/cv-files", "all"),
     Case("cv-status", "GET", "/cv-files/{cv_file_id}"),
     Case("cv-download", "GET", "/cv-files/{cv_file_id}/download"),
+    Case("cv-review-list", "GET", "/cv-review", "all"),
+    Case("cv-review-detail", "GET", "/cv-review/{file_id}"),
+    Case(
+        "cv-review-check",
+        "POST",
+        "/cv-review/{file_id}/identity-check",
+        body={"text": "Kỹ năng: Python"},
+    ),
+    Case(
+        "cv-review-retry",
+        "POST",
+        "/cv-review/{file_id}/retry",
+        body={"expected_revision": 0},
+        status=202,
+    ),
+    Case("calendar-status", "GET", "/interviews/{interview_id}/calendar"),
+    Case("calendar-retry", "POST", "/interviews/{interview_id}/calendar/retry"),
     Case("units-list", "GET", "/hiring-units", "manager"),
     Case(
         "unit-create",
@@ -178,6 +195,23 @@ CASES = [
         "service-summary", "GET", "/integrations/reports/summary", "service", params=REPORT_PERIOD
     ),
     Case("service-cv", "POST", "/integrations/cv-files", "service", status=403),
+    Case(
+        "service-calendar-state",
+        "GET",
+        "/integrations/calendar/interviews/{interview_id}",
+        "service",
+    ),
+    Case(
+        "service-calendar-receipt",
+        "POST",
+        "/integrations/calendar/interviews/{interview_id}/receipt",
+        "service",
+        {
+            "delivery_id": "$calendar_delivery_id",
+            "revision": 1,
+            "google_event_id": "$google_event_id",
+        },
+    ),
     Case("email-list", "GET", "/email-messages", params={"application_id": "$application_id"}),
     Case(
         "email-choices",
@@ -355,6 +389,10 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         settings.integration_webhooks_enabled = True
         db_session.add(WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/overdue", enabled=True))
         monkeypatch.setattr(deliver_integration_webhooks, "delay", Mock())
+    if case.name.startswith(("calendar-", "service-calendar")):
+        settings.integration_webhooks_enabled = True
+        monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
+        db_session.add(WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/calendar", enabled=True))
     app.dependency_overrides[get_settings] = lambda: settings
     cv_file = CvFile(
         candidate_id=records.candidate.id,
@@ -365,7 +403,11 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         sha256=uuid4().hex,
         mime_type="application/pdf",
         size_bytes=len(PDF),
-        status=ProcessingStatus.done,
+        status=ProcessingStatus.failed
+        if case.name.startswith("cv-review-")
+        else ProcessingStatus.done,
+        processing_code="CV_PROCESSING_FAILED" if case.name.startswith("cv-review-") else None,
+        extracted_text="Chức danh: Lập trình viên giả\nKỹ năng: Python",
     )
     template = EmailTemplate(
         key="matrix", name="Mẫu giả", subject="Thư giả", body="Chào {{ candidate_name }}"
@@ -394,6 +436,11 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
     )
     db_session.add_all([cv_file, template, interview, offer, task, request, event])
     db_session.flush()
+    calendar_delivery_id = None
+    if case.name.startswith(("calendar-", "service-calendar")):
+        from app.services.calendar_sync import queue_calendar
+
+        calendar_delivery_id = queue_calendar(db_session, interview)
     message = EmailMessage(
         application_id=records.application.id,
         template_id=template.id,
@@ -439,6 +486,9 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         "other_id": str(records.other.id),
         "new_owner_id": str(account.id if scope != "owner" else records.other.id),
         "cv_file_id": str(cv_file.id),
+        "file_id": str(cv_file.id),
+        "calendar_delivery_id": str(calendar_delivery_id),
+        "google_event_id": "ats" + interview.id.hex,
         "template_id": str(template.id),
         "message_id": str(message.id),
         "interview_id": str(interview.id),
@@ -526,6 +576,8 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
             )
     elif case.name in {"jobs-list", "tasks-list", "interviews-list"}:
         assert response.json()["total"] == (0 if scope in {"outsider", "revoked"} else 1)
+    elif case.name == "cv-review-list":
+        assert response.json()["total"] == int(scope in {"admin", "lead", "owner", "member"})
     elif (
         case.name.startswith("report-")
         and scope not in {"admin", "lead"}

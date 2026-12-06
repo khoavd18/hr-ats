@@ -693,3 +693,21 @@ Chi tiết công thức và các mặc định chưa được nghiệp vụ duy�
 
 ASSUMED: chi tiết thời hạn và bằng chứng tại câu hỏi #105–#108. Đây là cơ chế
 theo spec sản phẩm, không phải xác nhận pháp lý cho triển khai thật.
+
+## T41/T44 · Lịch Google và CV cần kiểm tra
+
+VERIFIED: người dùng duyệt ngày 2026-12-06. Response mới `Cache-Control: no-store`;
+kiểm quyền trên DB ở mỗi thao tác. Cookie/CSRF và token dịch vụ giữ riêng.
+
+| Method / path (sau `/api/v1`) | Hợp đồng |
+|---|---|
+| GET `/cv-review?page=&page_size=&reason=` | CV failed, trang 1–100 phần tử, xếp ngày nhận/id; reason identity/privacy/unreadable/processing. Recruiter chỉ thấy Job có quyền hoặc file riêng không gắn Job; admin/lead theo quyền hiện hành. List chỉ có metadata. |
+| GET `/cv-review/{file_id}` | Original/review text và hồ sơ trùng được phép truy cập; ghi audit. Không công bố danh tính ngoài phạm vi. |
+| POST `/cv-review/{file_id}/identity-check` | `{text?: string|null}` tối đa 200.000 ký tự; kiểm liên hệ local, không gọi AI/ghi hồ sơ. |
+| POST `/cv-review/{file_id}/retry` | `{expected_revision,text?,candidate_id?,confirm_identity?}`. File còn failed, revision đúng; hồ sơ khớp cần đúng target và xác nhận. Trả 202 `{id,status,review_revision}`; commit trước publish worker. |
+| GET `/interviews/{interview_id}/calendar` | Quyền Job; status disabled/not_synced/pending/synced/failed, meeting_url và revision. Failed gồm lần gửi lỗi đang chờ tự thử lại. |
+| POST `/interviews/{interview_id}/calendar/retry` | Quyền Job/CSRF; không thêm bản giao khi đã pending; tăng revision khi gửi lại. |
+| GET `/integrations/calendar/interviews/{interview_id}` | Bearer `calendar:sync` và quyền Job của sponsor; UUID, thời gian, vòng, cờ hủy, Google ID tất định, đường dẫn hồ sơ. Cho phép đọc lịch đã hủy để gỡ sự kiện. |
+| POST `/integrations/calendar/interviews/{interview_id}/receipt` | Cùng scope/quyền; `{delivery_id,revision,google_event_id,cancelled?,meeting_url?}`. Cờ hủy mặc định false, phải khớp trạng thái hiện tại; khi hủy link phải null. Đúng outbox/interview/ID Google; bản cũ trả `{applied:false}`. Không sửa stage/ứng viên. |
+
+Chi tiết dữ liệu, quyền và vận hành: [spec 10](10-cv-review-calendar.md).

@@ -16,7 +16,7 @@ import {
 import { t } from "@/i18n/vi";
 import { api } from "@/lib/api";
 
-type Kind = "cv-scored" | "pipeline" | "overdue" | "daily-report";
+type Kind = "cv-scored" | "pipeline" | "overdue" | "daily-report" | "calendar";
 type Notification = { kind: Kind; enabled: boolean };
 type Delivery = {
   id: string;
@@ -89,6 +89,9 @@ export function IntegrationSettings() {
                     {t(enabled ? "integrations.enabled" : "integrations.disabled")}
                   </Badge>
                 </div>
+                {kind === "calendar" && (
+                  <p className="text-sm text-muted-foreground">{t("calendar.testHint")}</p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"

@@ -9,7 +9,7 @@ from app.services.integration_events import verify_webhook_signature
 
 
 @contextmanager
-def fake_integration_receiver():
+def fake_integration_receiver(calendar=None):
     secret = uuid4().hex + uuid4().hex
 
     class Receiver(BaseHTTPRequestHandler):
@@ -29,12 +29,28 @@ def fake_integration_receiver():
                 self.send_error(503)
                 return
             event = json.loads(body)
-            reply = json.dumps({"received": True, "event_id": event["event_id"]}).encode()
+            try:
+                received = (
+                    calendar.deliver(event)
+                    if (
+                        calendar is not None
+                        and self.path == "/webhook/hr-ats/calendar"
+                        and event["event_type"] != "integration.test"
+                    )
+                    else {"received": True, "event_id": event["event_id"]}
+                )
+            except (RuntimeError, TimeoutError):
+                self.send_error(503)
+                return
+            reply = json.dumps(received).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(reply)))
             self.end_headers()
             self.wfile.write(reply)
+
+        def log_message(self, *args):
+            pass
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as server:
         thread = Thread(target=server.serve_forever)

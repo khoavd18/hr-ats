@@ -12,8 +12,8 @@ from app.core.errors import AppError
 from app.models import IntegrationToken, User
 from app.services.audit import record_audit
 
-ServiceScope = Literal["tasks:create", "reports:summary", "cv:upload"]
-SERVICE_SCOPES = ("tasks:create", "reports:summary", "cv:upload")
+ServiceScope = Literal["tasks:create", "reports:summary", "cv:upload", "calendar:sync"]
+SERVICE_SCOPES = ("tasks:create", "reports:summary", "cv:upload", "calendar:sync")
 TOKEN_FORMAT = re.compile(r"atsint_([a-f0-9]{32})\.[a-zA-Z0-9_-]{43}", re.ASCII)
 
 
