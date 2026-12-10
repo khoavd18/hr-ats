@@ -16,6 +16,7 @@ def create_celery_app(settings: Settings) -> Celery:
         include=[
             "app.workers.tasks",
             "app.workers.email",
+            "app.workers.password_reset",
             "app.email.inbound",
             "app.workers.reminders",
             "app.workers.overdue_webhook",
@@ -42,7 +43,12 @@ def create_celery_app(settings: Settings) -> Celery:
             },
             **{
                 name: {"queue": "email"}
-                for name in ("send_email_message", "poll_inbox", "remind_due_tasks")
+                for name in (
+                    "send_email_message",
+                    "send_password_reset_email",
+                    "poll_inbox",
+                    "remind_due_tasks",
+                )
             },
         },
         task_always_eager=testing,

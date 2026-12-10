@@ -892,6 +892,60 @@ export const vi = {
   "reportDrafts.delivery.failed": "Gửi chưa thành công",
   "reportDrafts.delivery.uncertain": "Cần kiểm tra trước khi gửi lại",
   "reportDrafts.retryDelivery": "Gửi lại kênh bị lỗi",
+  "auth.forgotLink": "Quên mật khẩu?",
+  "auth.forgotTitle": "Quên mật khẩu",
+  "auth.forgotDescription":
+    "Nhập email tài khoản của bạn. Nếu email tồn tại trong hệ thống, chúng tôi sẽ gửi liên kết đặt lại mật khẩu có hiệu lực 30 phút.",
+  "auth.forgotSubmit": "Gửi hướng dẫn đặt lại",
+  "auth.forgotSent":
+    "Nếu email tồn tại trong hệ thống, chúng tôi đã gửi hướng dẫn đặt lại mật khẩu. Vui lòng kiểm tra hộp thư.",
+  "auth.backToLogin": "Quay lại đăng nhập",
+  "auth.resetTitle": "Đặt lại mật khẩu",
+  "auth.resetDescription":
+    "Nhập mật khẩu mới (12 đến 128 ký tự). Sau khi đổi, mọi phiên đăng nhập cũ sẽ bị đăng xuất.",
+  "auth.newPassword": "Mật khẩu mới",
+  "auth.confirmPassword": "Xác nhận mật khẩu mới",
+  "auth.passwordMismatch": "Mật khẩu xác nhận không khớp.",
+  "auth.resetMissingToken":
+    "Thiếu mã đặt lại mật khẩu. Vui lòng mở trực tiếp liên kết từ email hoặc yêu cầu gửi lại.",
+  "auth.resetSubmit": "Lưu mật khẩu mới",
+  "auth.resetSuccess": "Đã đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.",
+  "auth.invalidResetToken": "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.",
+  "account.title": "Tài khoản & bảo mật",
+  "account.description":
+    "Đổi mật khẩu và quản lý các thiết bị đang đăng nhập vào tài khoản của bạn.",
+  "account.changePasswordTitle": "Đổi mật khẩu",
+  "account.changePasswordDescription":
+    "Sau khi đổi mật khẩu, toàn bộ thiết bị đang đăng nhập sẽ được đăng xuất để đảm bảo an toàn.",
+  "account.currentPassword": "Mật khẩu hiện tại",
+  "account.changePasswordSubmit": "Cập nhật mật khẩu",
+  "account.passwordChanged": "Đã đổi mật khẩu. Vui lòng đăng nhập lại.",
+  "account.sessionsTitle": "Thiết bị đang đăng nhập",
+  "account.sessionsDescription":
+    "Bạn có thể đăng nhập đồng thời trên nhiều thiết bị (tối đa 10 phiên) và đăng xuất từ xa bất kỳ lúc nào.",
+  "account.device": "Thiết bị",
+  "account.ipAddress": "Địa chỉ IP",
+  "account.lastSeen": "Hoạt động gần nhất",
+  "account.signedInAt": "Đăng nhập lúc",
+  "account.currentDevice": "Thiết bị này",
+  "account.unknownIp": "Không rõ",
+  "account.revokeSession": "Đăng xuất",
+  "account.sessionRevoked": "Đã đăng xuất thiết bị đã chọn.",
+  "account.revokeOthers": "Đăng xuất các thiết bị khác",
+  "account.revokeOthersTitle": "Đăng xuất tất cả thiết bị khác",
+  "account.revokeOthersDescription":
+    "Các thiết bị khác sẽ phải đăng nhập lại. Phiên hiện tại trên thiết bị này vẫn được giữ nguyên.",
+  "account.othersRevoked": "Đã đăng xuất các thiết bị khác.",
+  "account.logoutAll": "Đăng xuất mọi thiết bị",
+  "account.logoutAllTitle": "Đăng xuất toàn bộ thiết bị",
+  "account.logoutAllDescription":
+    "Toàn bộ phiên đăng nhập bao gồm cả thiết bị này sẽ bị đăng xuất ngay lập tức.",
+  "account.sessionsEmpty": "Chưa có phiên đăng nhập nào đang hoạt động.",
+  "users.resetPassword": "Đặt lại mật khẩu",
+  "users.resetPasswordDescription":
+    "Đặt mật khẩu tạm mới (12 đến 128 ký tự) và chuyển cho nhân sự qua kênh riêng. Mọi phiên đăng nhập hiện tại của tài khoản này sẽ bị đăng xuất.",
+  "users.resetPasswordSuccess": "Đã đặt lại mật khẩu và đăng xuất các thiết bị của tài khoản này.",
+  "users.selfPasswordReset": "Hãy dùng chức năng đổi mật khẩu cho tài khoản của chính bạn.",
 } as const;
 
 export type TranslationKey = keyof typeof vi;

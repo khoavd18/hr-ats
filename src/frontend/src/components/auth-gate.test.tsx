@@ -101,3 +101,29 @@ it.each(["admin", "lead"])("shows settings to %s", (role) => {
   );
   expect(screen.getByRole("link", { name: t("nav.settings") })).toBeVisible();
 });
+
+it.each(["/forgot-password", "/reset-password"])(
+  "allows unauthenticated access to public auth route %s",
+  (route) => {
+    state.path = route;
+    render(
+      <AuthGate>
+        <div>public auth form</div>
+      </AuthGate>,
+    );
+    expect(screen.getByText("public auth form")).toBeVisible();
+    expect(state.replace).not.toHaveBeenCalled();
+  },
+);
+
+it("redirects authenticated users away from forgot-password", () => {
+  state.path = "/forgot-password";
+  state.auth.user = { full_name: "Tài khoản giả", role: "recruiter" };
+  render(
+    <AuthGate>
+      <div>public auth form</div>
+    </AuthGate>,
+  );
+  expect(state.replace).toHaveBeenCalledWith("/");
+  expect(screen.queryByText("public auth form")).not.toBeInTheDocument();
+});

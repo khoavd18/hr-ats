@@ -14,7 +14,7 @@ from app.models.privacy import DataRequest, ErasedContact
 from app.models.recruitment import Interview, Offer, Placement
 from app.models.report_approvals import ReportDelivery, ReportDraft
 from app.models.tasks import Task
-from app.models.users import User, UserRole
+from app.models.users import PasswordResetToken, User, UserRole, UserSession
 
 __all__ = [
     "Activity",
@@ -37,6 +37,7 @@ __all__ = [
     "JobMember",
     "Offer",
     "OverdueWebhookEvent",
+    "PasswordResetToken",
     "Placement",
     "ReportDelivery",
     "ReportDraft",
@@ -44,5 +45,6 @@ __all__ = [
     "Task",
     "User",
     "UserRole",
+    "UserSession",
     "WebhookEndpoint",
 ]

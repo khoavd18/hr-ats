@@ -10,3 +10,13 @@ export type User = {
   created_at: string;
   updated_at: string;
 };
+
+export type UserSession = {
+  id: string;
+  device_label: string;
+  ip_address: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  is_current: boolean;
+};

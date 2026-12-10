@@ -47,9 +47,38 @@
 | T43 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
 | T44 | review | 2026-12-06 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Chờ review/merge. |
 | T45 | review | 2026-12-10 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration mới 0017, giữ KPI draft. Kiểm chứng cuối: 98 backend, 201 Vitest, 20 E2E, 18 Node, 11 n8n smoke đạt; Ruff/mypy/lint/typecheck/build đạt. Full backend ban đầu có 1 CLI timeout đã qua ở lượt 98 ca; 12 OCR skip. Chờ review/merge. |
+| T46 | review | 2026-12-10 | VERIFIED: tài khoản đa thiết bị (`user_sessions`, tối đa 10 phiên), xoay/chống phát lại refresh token, quên/đặt lại mật khẩu qua email (HMAC 30 phút, chống dò email, rate limit), admin đặt lại mật khẩu có audit và trang `/account`, `/forgot-password`, `/reset-password`. Migration `0018_sessions_password_reset`, 968 ca auth + ma trận phân quyền, 74 ca DB/auth/users/hardening/config, 207 Vitest, Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T46 · 2026-12-10 · review
+
+- VERIFIED: migration additive `0018_sessions_password_reset` bổ sung `user_sessions` và
+  `password_reset_tokens` nối sau `0017_report_approvals`; upgrade/downgrade/upgrade trên DB
+  trống và `compare_metadata == []` đều đạt.
+- VERIFIED: hỗ trợ đăng nhập nhiều thiết bị (tối đa 10 phiên/tài khoản, tự thu hồi phiên cũ nhất
+  khi vượt hạn); JWT bắt buộc gắn `sid` và `sver`. Xoay refresh token độc lập theo từng phiên;
+  phát hiện gửi lại refresh token cũ lập tức thu hồi phiên bị lộ mà không ảnh hưởng thiết bị khác.
+  Đăng xuất thường chỉ huỷ phiên hiện tại; đổi mật khẩu, đặt lại mật khẩu, khoá 5 lần sai, đổi
+  quyền/vô hiệu hoá và `POST /auth/logout-all` thu hồi toàn bộ phiên.
+- VERIFIED: quên mật khẩu `POST /auth/forgot-password` (chống dò email, luôn 202, rate limit
+  10/phút/client, chỉ lưu HMAC-SHA256 hiệu lực 30 phút, gửi email nền qua queue `email` không ghi
+  token/email vào log) và `POST /auth/reset-password` (gỡ khoá, vô hiệu token cũ, thu hồi toàn bộ
+  phiên, ghi `audit_log`).
+- VERIFIED: `POST /users/{id}/reset-password` chỉ admin + CSRF, chặn tự đặt lại cho chính mình
+  (409 `SELF_PASSWORD_RESET`), gỡ khoá, thu hồi phiên/token cũ và ghi `audit_log`; đã đưa vào
+  ma trận phân quyền `test_permission_matrix.py`.
+- VERIFIED: giao diện tiếng Việt qua `vi.ts` gồm `/forgot-password`, `/reset-password` (tự xoá
+  token khỏi thanh địa chỉ), `/account` (đổi mật khẩu + quản lý/đăng xuất thiết bị cho mọi vai trò)
+  và nút Đặt lại mật khẩu trong Cài đặt → Người dùng.
+- VERIFIED: `ruff check`/`ruff format --check` (264 file), `mypy app` (131 source files),
+  `test_database` + `test_users` + `test_security_hardening` + `test_celery_app` +
+  `test_production_config` + `test_preflight`, `test_auth` + toàn bộ `test_permission_matrix`
+  (**968 passed**), frontend `lint`, `typecheck`, **207/207 Vitest** (gồm `i18n-usage.test.ts` và
+  `account-security.test.tsx`) và `next build` (17/17 route) đều đạt.
+- ASSUMED: giới hạn 10 phiên/tài khoản, TTL 30 phút và rate limit 10/phút ghi ở `open-questions.md` #123.
+- NOT TESTED: SMTP gửi email quên mật khẩu thật và Playwright E2E riêng cho trang `/account`/`/reset-password`.
 
 ## Đợt A · Production Readiness · 2026-12-10 · review
 

@@ -16,10 +16,18 @@ def get_limit_redis(settings: Config) -> Iterator[Redis]:
 LimitRedis = Annotated[Redis, Depends(get_limit_redis)]
 
 
+PASSWORD_RESET_LIMIT_PER_MINUTE = 10
+
+
 def limit_login(request: Request, settings: Config, redis: LimitRedis, csrf: CSRF) -> None:
     # Uvicorn handles forwarding only from explicitly trusted proxies. Never read XFF here.
     peer = request.client.host if request.client else "unknown"
     check_limit(redis, settings, "login", peer, settings.login_rate_limit_per_minute)
+
+
+def limit_password_reset(request: Request, settings: Config, redis: LimitRedis, csrf: CSRF) -> None:
+    peer = request.client.host if request.client else "unknown"
+    check_limit(redis, settings, "password_reset", peer, PASSWORD_RESET_LIMIT_PER_MINUTE)
 
 
 def limit_upload(actor: CurrentUser, settings: Config, redis: LimitRedis) -> None:

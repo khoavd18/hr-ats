@@ -34,6 +34,7 @@ from app.models import (
     StageEvent,
     Task,
     User,
+    UserSession,
     WebhookEndpoint,
 )
 from app.models.enums import ApplicationStage, ProcessingStatus
@@ -310,6 +311,14 @@ CASES = [
         status=201,
     ),
     Case("user-edit", "PATCH", "/users/{other_id}", "admin", {"role": "lead"}),
+    Case(
+        "user-reset-password",
+        "POST",
+        "/users/{other_id}/reset-password",
+        "admin",
+        {"new_password": "synthetic-admin-reset-password"},
+        status=204,
+    ),
     Case("retention", "GET", "/settings/retention", "admin"),
     Case("requests-list", "GET", "/data-requests", "admin"),
     Case(
@@ -586,8 +595,26 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         db_session.commit()
         service_auth = {"Authorization": f"Bearer {token}"}
     elif scope != "anonymous":
+        user_session = UserSession(
+            user_id=account.id,
+            refresh_version=0,
+            device_label="Matrix Test",
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+        )
+        db_session.add(user_session)
+        db_session.commit()
         client.cookies.set("csrf_token", csrf)
-        client.cookies.set("access_token", security.encode_token(account, "access", csrf, settings))
+        client.cookies.set(
+            "access_token",
+            security.encode_token(
+                account,
+                "access",
+                csrf,
+                settings,
+                session_id=user_session.id,
+                session_version=0,
+            ),
+        )
     if scope == "inactive":
         account.is_active = False
         db_session.commit()

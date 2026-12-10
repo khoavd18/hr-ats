@@ -42,6 +42,9 @@ export function UsersSettings() {
   const [change, setChange] = useState<{ user: User; role?: UserRole; is_active?: boolean } | null>(
     null,
   );
+  const [resetTarget, setResetTarget] = useState<User | null>(null);
+  const [resetPending, setResetPending] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
   const users = useQuery({
     queryKey: ["users", page],
     queryFn: ({ signal }) =>
@@ -75,6 +78,34 @@ export function UsersSettings() {
     await api(`/users/${user.id}`, { method: "PATCH", body: JSON.stringify(patch) });
     toast.success(t("users.saved"));
     await queryClient.invalidateQueries({ queryKey: ["users"] });
+  }
+
+  async function submitResetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetTarget) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const nextPassword = String(data.get("new_password"));
+    const confirmPassword = String(data.get("confirm_password"));
+    if (nextPassword !== confirmPassword) {
+      setResetError(t("auth.passwordMismatch"));
+      return;
+    }
+    setResetPending(true);
+    setResetError(null);
+    try {
+      await api(`/users/${resetTarget.id}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ new_password: nextPassword }),
+      });
+      form.reset();
+      setResetTarget(null);
+      toast.success(t("users.resetPasswordSuccess"));
+    } catch (err) {
+      setResetError(err instanceof ApiError ? err.message : t("api.unknown"));
+    } finally {
+      setResetPending(false);
+    }
   }
 
   if (actor?.role !== "admin") return null;
@@ -155,14 +186,27 @@ export function UsersSettings() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={user.id === actor.id}
-                        onClick={() => setChange({ user, is_active: !user.is_active })}
-                      >
-                        {user.is_active ? t("users.lock") : t("users.unlock")}
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={user.id === actor.id}
+                          onClick={() => setChange({ user, is_active: !user.is_active })}
+                        >
+                          {user.is_active ? t("users.lock") : t("users.unlock")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={user.id === actor.id}
+                          onClick={() => {
+                            setResetError(null);
+                            setResetTarget(user);
+                          }}
+                        >
+                          {t("users.resetPassword")}
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -275,6 +319,80 @@ export function UsersSettings() {
               </Button>
               <Button type="submit" disabled={pending}>
                 {pending ? t("common.processing") : t("users.create")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={resetTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !resetPending) setResetTarget(null);
+        }}
+      >
+        <DialogContent
+          closeDisabled={resetPending}
+          onEscapeKeyDown={(event) => {
+            if (resetPending) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (resetPending) event.preventDefault();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("users.resetPassword")}</DialogTitle>
+            <DialogDescription>
+              {resetTarget ? `${resetTarget.full_name} (${resetTarget.email}). ` : ""}
+              {t("users.resetPasswordDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={submitResetPassword}>
+            <div className="space-y-2">
+              <label htmlFor="admin_reset_password">{t("auth.newPassword")}</label>
+              <Input
+                id="admin_reset_password"
+                name="new_password"
+                type="password"
+                required
+                minLength={12}
+                maxLength={128}
+                autoComplete="new-password"
+                disabled={resetPending}
+                aria-describedby="admin-reset-password-hint"
+              />
+              <p id="admin-reset-password-hint" className="text-sm text-muted-foreground">
+                {t("users.passwordHint")}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="admin_reset_confirm">{t("auth.confirmPassword")}</label>
+              <Input
+                id="admin_reset_confirm"
+                name="confirm_password"
+                type="password"
+                required
+                minLength={12}
+                maxLength={128}
+                autoComplete="new-password"
+                disabled={resetPending}
+              />
+            </div>
+            {resetError && (
+              <p role="alert" className="text-sm text-destructive">
+                {resetError}
+              </p>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={resetPending}
+                onClick={() => setResetTarget(null)}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" disabled={resetPending}>
+                {resetPending ? t("common.processing") : t("users.resetPassword")}
               </Button>
             </DialogFooter>
           </form>

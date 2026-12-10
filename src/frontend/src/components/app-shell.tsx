@@ -103,10 +103,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="flex min-h-20 items-center justify-end gap-4 border-b bg-card px-8"
           aria-label={t("shell.account")}
         >
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Link
+            href="/account"
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
             <CircleUserRound aria-hidden="true" className="size-5" />
             <span>{user?.full_name}</span>
-          </div>
+          </Link>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
