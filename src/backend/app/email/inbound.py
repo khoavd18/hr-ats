@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.email.render import render_email
+from app.email.sources import clean_job_subject, detect_inbound_channel, is_noreply_sender
 from app.models import (
     Activity,
     Application,
@@ -67,7 +68,12 @@ def match_job(session: Session, subject: str) -> Job | None:
             if len(matches) == 1 and len(set(code.lower() for code in codes)) == 1
             else None
         )
-    matches = [job for job in jobs if _normalized(job.title) == _normalized(subject)]
+    normalized_raw = _normalized(subject)
+    matches = [job for job in jobs if _normalized(job.title) == normalized_raw]
+    if not matches:
+        normalized_clean = _normalized(clean_job_subject(subject))
+        if normalized_clean and normalized_clean != normalized_raw:
+            matches = [job for job in jobs if _normalized(job.title) == normalized_clean]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -190,6 +196,7 @@ def ingest_message(session: Session, raw: bytes, settings: Settings) -> None:
                 attachment_count=len(parts),
                 processed_at=datetime.now(UTC),
                 status="processed" if attachments else "ignored",
+                channel=detect_inbound_channel(sender),
                 error="Một số tệp đính kèm không hợp lệ hoặc vượt giới hạn." if invalid else None,
             )
         )
@@ -224,7 +231,7 @@ def receipt_candidate(
     ):
         raise AppError("EMAIL_RECEIPT_INELIGIBLE", "Không thể xác nhận nhận CV.", 422)
     candidate = eligible_candidate(session, cv_file.candidate_id, lock=True)
-    if not candidate.email or candidate.email != row.to_email:
+    if not candidate.email or candidate.email != row.to_email or is_noreply_sender(row.to_email):
         raise AppError("EMAIL_RECEIPT_INELIGIBLE", "Không thể xác nhận nhận CV.", 422)
     return candidate, cv_file
 
@@ -287,6 +294,9 @@ def queue_receipt(session: Session, file_id: UUID, settings: Settings) -> None:
                 session.commit()
                 return
             recipient = EmailInput(email=candidate.email).email
+            if is_noreply_sender(recipient):
+                session.commit()
+                return
             company, _ = parseaddr(settings.smtp_from)
             context = {
                 "candidate_name": candidate.full_name or "",

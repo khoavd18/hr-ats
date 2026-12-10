@@ -50,9 +50,54 @@
 | T46 | review | 2026-12-10 | VERIFIED: tài khoản đa thiết bị (`user_sessions`, tối đa 10 phiên), xoay/chống phát lại refresh token, quên/đặt lại mật khẩu qua email (HMAC 30 phút, chống dò email, rate limit), admin đặt lại mật khẩu có audit và trang `/account`, `/forgot-password`, `/reset-password`. Migration `0018_sessions_password_reset`, 968 ca auth + ma trận phân quyền, 74 ca DB/auth/users/hardening/config, 207 Vitest, Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
 | T47 | review | 2026-12-10 | VERIFIED: bảng metadata `llm_usage_events` (migration `0019_llm_usage_events`), ghi nhận token/latency/outcome qua `capture_llm_usage` ở cả `parse_cv`, `score_cv`, `report_narrative`, API admin `GET /settings/operations?days=1..90` (độ sâu queue Redis có fallback an toàn, tỉ lệ lỗi CV/email/webhook, chi phí ước tính chỉ tính khi cấu hình đơn giá) và tab Giám sát hệ thống trong `/settings`. Kiểm chứng: 52 ca migration/pipeline/scoring + 13 ca operations/matrix/inventory, 20 Vitest (gồm `i18n-usage`), Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
 | T48 | review | 2026-12-10 | VERIFIED: phiếu đánh giá phỏng vấn theo từng người (`interview_scorecards`, thang 1–5, khuyến nghị 5 mức, upsert nguyên tử, xoá tự do khi purge T29), mã lý do từ chối chuẩn hoá (`applications.rejected_reason_code` backfill từ `rejected_reason`, migration `0020_scorecards_rejections`), báo cáo nháp `GET /reports/rejections` và thẻ tải lười trên hồ sơ ứng viên/báo cáo. Kiểm chứng: 7 ca migration, 117 ca scorecards/pipeline, 28 ca matrix/inventory, 23 Vitest, Ruff/mypy/lint/typecheck/build (17/17 route) đạt. Chờ review/merge. |
+| T49 | review | 2026-12-10 | VERIFIED: nhận diện kênh email tuyển dụng VN theo tên miền/subdomain (`inbound_emails.channel`, migration `0021_inbound_channel`), làm sạch tiền tố forward/thẻ sàn khi khớp tiêu đề Job, chặn auto-receipt `cv_received` tới địa chỉ `noreply`, báo cáo nháp toàn hộp thư `GET /reports/sources?from=&to=` (chỉ `admin`/`lead`) kèm thẻ tải lười `InboundSourcesCard`, và mở rộng quy tắc ẩn danh CV tiếng Việt (nhãn phụ, icon `U+1F100–U+1FAFF`, tiền tố `CV -`/`TopCV -`, fail-closed `MST`/`BHXH`/`BHYT`). Kiểm chứng: 42 ca DB/inbound/safety + 175 ca ẩn danh/biên riêng tư/nguồn VN + 10 ca matrix/inventory, 16 Vitest, Ruff/mypy/lint/typecheck/build (17/17 route) đạt. Chờ review/merge. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T49 · 2026-12-10 · review
+
+- VERIFIED: thêm `src/backend/app/email/sources.py` (`detect_inbound_channel`, `is_noreply_sender`,
+  `clean_job_subject`) phân loại chặt 7 kênh (`topcv`, `vietnamworks`, `linkedin`, `itviec`,
+  `careerviet` gồm cả `careerbuilder.vn`, `glints`, `direct_email`) theo khớp chính xác tên miền
+  hoặc subdomain, chống giả mạo chuỗi con (`not-topcv.vn`, `topcv.vn.evil.invalid`).
+- VERIFIED: migration additive `0021_inbound_channel` thêm cột `inbound_emails.channel`
+  (`VARCHAR(24)`, mặc định `'direct_email'`, CHECK constraint 7 giá trị, có index);
+  upgrade/downgrade/upgrade trên DB trống và `compare_metadata == []` đều đạt.
+- VERIFIED: gắn vào `app/email/inbound.py`: lưu `channel` khi nạp thư, làm sạch tiền tố lặp
+  (`Re:`, `Fwd:`, `FW:`, `Tr:`, `Chuyển tiếp:`) và thẻ `[TopCV]`/`[VietnamWorks]`/`[LinkedIn]`/
+  `[ITviec]`/`[CareerViet]`/`[CareerBuilder]`/`[Glints]` trong `match_job()` khi không có mã
+  `[JOB-XXXXXXXX]` (giữ quy tắc chỉ khớp một Job `open` duy nhất), và chặn gửi tự động
+  `cv_received` tới địa chỉ nhận dạng `noreply`/`no-reply`/`do-not-reply`/`notifications`/
+  `mailer-daemon`/`bounce`/`postmaster`. Khi purge T29, PII `from_email`/`subject`/`error` bị
+  xoá trong khi cột danh mục `channel` được giữ nguyên.
+- VERIFIED: báo cáo nháp `GET /api/v1/reports/sources?from=&to=` chỉ dành cho `admin`/`lead`
+  (quyền `mailbox.view`, `Cache-Control: no-store`), từ chối 422 nếu gửi filter `recruiter_id`/
+  `job_id`/`hiring_unit_id`, loại bản ghi có `deleted_at` và trả đủ 7 kênh (`processed`, `ignored`,
+  `share`, `definition_status: "draft"`). UI thêm `InboundSourcesCard` tải lười trên `/reports`
+  (chỉ hiện khi `team === true`, toàn bộ chữ qua `src/frontend/src/i18n/vi.ts`).
+- VERIFIED: tăng cường `src/ai/hr_ats_ai/anonymize.py` cho bố cục CV TopCV/Canva/VietnamWorks:
+  mở rộng nhãn metadata cá nhân (quốc tịch, quê quán, dân tộc, tôn giáo, chiều cao/cân nặng,
+  người tham chiếu, tình trạng gia đình, facebook/zalo/linkedin/github/portfolio/website), hỗ trợ
+  icon đầu dòng (`U+1F100–U+1FAFF`, loại dòng đứng riêng bắt đầu bằng icon sinh nhật/địa chỉ/giới
+  tính), mở rộng tiêu đề phần chuyên môn, xử lý tiền tố tiêu đề `CV -`/`Resume:`/`TopCV -` mà
+  không che mất chức danh trong thân CV, và chặn đóng sớm `CVPrivacyError` đối với nhãn `MST`/
+  `mã số thuế`/`BHXH`/`BHYT`/`tax id`/`social insurance`/`health insurance` (không chặn nhầm câu
+  mô tả kinh nghiệm thuế/bảo hiểm).
+- VERIFIED: `ruff check`/`ruff format --check` (277 file; và kiểm tra lại `anonymize.py` sau khi
+  mở rộng dải `_ICON` cho `U+1F194`), `mypy app` (137 source files); lượt chạy `test_database`,
+  `test_inbound_email`, `test_inbound_sources`, `test_test_safety` đạt 42/42 (lượt đầu 216/217 chỉ
+  trượt `🆔 CCCD: SYNTHETIC`), chạy lại `test_anonymize` (gồm 50 CV tổng hợp T06) +
+  `test_cv_privacy_boundary` + `test_vn_sources_and_anonymize` đạt **175 passed**,
+  `test_permission_matrix` lọc `report-sources or inventory` đạt **10 passed**; frontend
+  `eslint`, `prettier --check`, `next typegen && tsc --noEmit`, 3 tệp Vitest (**16 passed**:
+  `reports`, `inbound-sources-card`, `i18n-usage`) và `next build` (17/17 route) đều đạt.
+- ASSUMED: giữ receipt tự động cho email cá nhân hợp lệ trích xuất từ CV sàn tuyển dụng và chỉ
+  chặn địa chỉ nhận dạng `noreply`; báo cáo nguồn giữ `definition_status: draft` (xem
+  `docs/specs/open-questions.md` #126).
+- NOT TESTED: chưa thử IMAP thực tế từ TopCV/VietnamWorks/LinkedIn/ITviec/CareerViet/Glints,
+  chưa chạy `T31` eval trên 100–200 CV thật đã ẩn danh, chưa chạy toàn bộ suite backend ~2000+ ca
+  và Playwright E2E riêng cho thẻ `InboundSourcesCard`.
 
 ## T48 · 2026-12-10 · review
 

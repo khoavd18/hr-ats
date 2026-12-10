@@ -1045,6 +1045,25 @@ export const vi = {
   "reports.rejection.no_response": "Ứng viên không phản hồi",
   "reports.rejection.hiring_unit_declined": "Đơn vị tuyển từ chối",
   "reports.rejection.other": "Khác",
+  "reports.sourcesTitle": "Nguồn email CV theo kênh",
+  "reports.sourcesHelp":
+    "Thống kê bản nháp toàn hộp thư tuyển dụng theo tên miền người gửi trong kỳ đang chọn (không tách theo recruiter/Job).",
+  "reports.sourcesOpen": "Xem nguồn email CV",
+  "reports.sourcesClose": "Ẩn nguồn email CV",
+  "reports.sourcesProcessed": "Email có CV hợp lệ",
+  "reports.sourcesIgnored": "Email bỏ qua",
+  "reports.sourcesChannel": "Kênh tuyển dụng",
+  "reports.sourcesProcessedCol": "Có CV hợp lệ",
+  "reports.sourcesIgnoredCol": "Bỏ qua",
+  "reports.sourcesShare": "Tỷ trọng",
+  "reports.sourcesEmpty": "Chưa có email tuyển dụng nào trong khoảng thời gian này.",
+  "reports.source.topcv": "TopCV",
+  "reports.source.vietnamworks": "VietnamWorks",
+  "reports.source.linkedin": "LinkedIn",
+  "reports.source.itviec": "ITviec",
+  "reports.source.careerviet": "CareerViet",
+  "reports.source.glints": "Glints",
+  "reports.source.direct_email": "Email trực tiếp / khác",
 } as const;
 
 export type TranslationKey = keyof typeof vi;

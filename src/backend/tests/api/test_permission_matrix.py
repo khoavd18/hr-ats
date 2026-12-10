@@ -368,6 +368,7 @@ CASES = [
         },
     ),
     Case("report-rejections", "GET", "/reports/rejections", "all", params=REPORT_PERIOD),
+    Case("report-sources", "GET", "/reports/sources", "manager", params=REPORT_PERIOD),
     Case(
         "offer-create",
         "POST",

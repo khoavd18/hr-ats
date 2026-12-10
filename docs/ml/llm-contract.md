@@ -22,8 +22,11 @@ chuyên môn, cùng các nhãn địa điểm Việt/Anh (`Địa chỉ`, `Đị
 chuỗi số định danh dài hoặc một số cách tự khai bệnh sử, dừng trước adapter và
 yêu cầu HR kiểm tra/ẩn danh; không gửi phần còn lại của tài liệu để thử đoán.
 
-Bộ nhận diện dùng quy tắc VI/EN, không phải NER hay chứng nhận loại bỏ mọi PII
-trong văn bản tùy ý. Nhà cung cấp, model và chính sách dữ liệu thật vẫn phải được
+Bộ nhận diện dùng quy tắc VI/EN (T49 bổ sung thêm nhãn CV Việt Nam như quốc tịch,
+quê quán, dân tộc, tôn giáo, người tham chiếu, mạng xã hội/website, dòng có icon đầu dòng
+thường gặp ở TopCV/Canva, tiền tố tiêu đề `CV -`/`TopCV -` và chặn đóng sớm đối với
+nhãn `MST`/`mã số thuế`/`BHXH`/`BHYT`), nhưng vẫn không phải NER hay chứng nhận loại bỏ
+mọi PII trong văn bản tùy ý. Nhà cung cấp, model và chính sách dữ liệu thật vẫn phải được
 phê duyệt như bảng trên. Không đổi nội dung prompt hoặc phiên bản prompt ở lượt sửa này.
 
 ## Các tác vụ LLM

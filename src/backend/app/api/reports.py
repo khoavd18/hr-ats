@@ -11,11 +11,14 @@ from app.schemas.reports import (
     RecruitersReport,
     RejectionsReport,
     ReportInput,
+    SourcesReport,
+    SourcesReportInput,
     SummaryReport,
 )
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 Params = Annotated[ReportInput, Query()]
+SourceParams = Annotated[SourcesReportInput, Query()]
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -47,6 +50,12 @@ def ai_agreement(params: Params, response: Response, session: DB, actor: Current
 def rejections(params: Params, response: Response, session: DB, actor: CurrentUser):
     response.headers["Cache-Control"] = "no-store"
     return service.rejections(session, actor, params)
+
+
+@router.get("/sources", response_model=SourcesReport)
+def sources(params: SourceParams, response: Response, session: DB, actor: CurrentUser):
+    response.headers["Cache-Control"] = "no-store"
+    return service.sources(session, actor, params)
 
 
 @router.get(

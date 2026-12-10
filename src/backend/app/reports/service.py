@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.permissions import authorize
 from app.models import User
 from app.models.users import UserRole
 from app.reports import queries
@@ -17,6 +18,8 @@ from app.schemas.reports import (
     RejectionsReport,
     ReportInput,
     ReportPeriod,
+    SourcesReport,
+    SourcesReportInput,
     SummaryReport,
 )
 
@@ -86,3 +89,18 @@ def rejections(session: Session, actor: User, params: ReportInput) -> Rejections
     start, end, filters, period = queries.prepare(session, actor, params)
     total, unclassified, items = queries.rejection_reasons(session, start, end, filters)
     return RejectionsReport(period=period, total=total, unclassified=unclassified, items=items)
+
+
+def sources(
+    session: Session, actor: User, params: SourcesReportInput, *, now: datetime | None = None
+) -> SourcesReport:
+    authorize(actor, "mailbox.view")
+    report_input = ReportInput.model_validate({"from": params.from_date, "to": params.to_date})
+    start, end, _, period = queries.prepare(session, actor, report_input, now=now)
+    total_processed, total_ignored, items = queries.inbound_sources(session, start, end)
+    return SourcesReport(
+        period=period,
+        total_processed=total_processed,
+        total_ignored=total_ignored,
+        items=items,
+    )

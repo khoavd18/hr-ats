@@ -31,16 +31,25 @@ def _mask_name(text: str, name: str) -> str:
     return text
 
 
-_NAME_LABEL = re.compile(r"^\s*(?:ho(?: va)? ten|full name|name)\s*[:：]\s*", re.I)
+_ICON = r"[\U0001F100-\U0001FAFF\u2600-\u27BF\u25AA-\u25CF\u2022\u2023\u25E6\u2043\uFE0E\uFE0F]"
+_LEAD = rf"(?:{_ICON}\s*)*"
+_NAME_LABEL = re.compile(rf"^\s*{_LEAD}(?:ho(?: va)? ten|full name|name)\s*[:：]\s*", re.I)
 _PRIVATE_LABEL = re.compile(
-    r"(?:^|[|;•])\s*(?:ngay sinh|nam sinh|sinh ngay|sinh nam|tuoi|gioi tinh|"
-    r"tinh trang hon nhan|hon nhan|dia chi(?: nha| thuong tru| hien tai)?|dia diem|location|city|"
+    rf"(?:^|[|;•])\s*{_LEAD}(?:ngay sinh|nam sinh|sinh ngay|sinh nam|tuoi|gioi tinh|"
+    r"tinh trang hon nhan|tinh trang gia dinh|hon nhan|"
+    r"quoc tich|nationality|que quan|nguyen quan|hometown|noi sinh|place of birth|"
+    r"dan toc|ethnicity|ton giao|religion|"
+    r"chieu cao|height|can nang|weight|"
+    r"nguoi tham chieu|tham chieu|references?|"
+    r"facebook|zalo|linkedin|github|portfolio|website|"
+    r"dia chi(?: nha| thuong tru| tam tru| hien tai)?|dia diem|location|city|"
     r"noi o|noi cu tru|ho khau|date of birth|birth date|dob|year of birth|age|"
     r"gender|sex|marital status|home address|address|residence)\b"
     r"(?:\s*[:：=\-]|\s+(?=\d)|\s*$)",
     re.I,
 )
-_GENDER_LINE = re.compile(r"^\s*(?:nam|nu|male|female|man|woman)\s*[.!]?\s*$")
+_GENDER_LINE = re.compile(rf"^\s*{_LEAD}(?:nam|nu|male|female|man|woman)\s*[.!]?\s*$")
+_ICON_PRIVATE_LINE = re.compile(r"^\s*(?:🎂|🏠|🏡|📍|⚤|♂|♀|⚧)\s*\S")
 _GENDER_PHRASE = re.compile(
     r"\b(?:toi la|ung vien|i am|candidate)\s+(?:nam|nu|male|female)\b"
     r"|\b\d{1,3}\s*(?:tuoi|years? old)\b"
@@ -53,22 +62,34 @@ _SOCIAL_URL = re.compile(
 )
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", re.I)
 _PROFESSIONAL_SECTION = re.compile(
-    r"^\s*(?:ky nang|skills?|kinh nghiem(?: lam viec)?|work experience|experience|"
+    rf"^\s*{_LEAD}(?:ky nang|skills?|kinh nghiem(?: lam viec)?|work experience|experience|"
     r"hoc van|education|ngon ngu|languages?|du an|projects?|chung chi|certifications?|"
-    r"chuc danh|vi tri hien tai|current title|so nam kinh nghiem|years of experience)"
+    r"chuc danh|vi tri hien tai|current title|so nam kinh nghiem|years of experience|"
+    r"muc tieu(?: nghe nghiep)?|career objective|objective|"
+    r"professional summary|summary|profile|tom tat|gioi thieu(?: ban than)?|about me|"
+    r"hoat dong|activities|giai thuong|awards|so thich|hobbies|interests)"
     r"(?:\s*[:：]|\s*$)",
+    re.I,
+)
+_HEADER_PREFIX = re.compile(
+    rf"^\s*{_LEAD}(?:cv|curriculum vitae|resume|ho so ung tuyen|ho so ca nhan|so yeu ly lich|"
+    r"topcv|vietnamworks|itviec|careerviet|careerbuilder|glints|linkedin)\s*[:：\-–—|]\s*",
     re.I,
 )
 
 # Reject these documents instead of guessing how many following lines are private.
 # Match personal-field labels and self-disclosures, not professional terms such as
-# "healthcare software" or "medical device engineering".
+# "healthcare software", "medical device engineering" or "tax accounting".
 _RESTRICTED = re.compile(
-    r"(?:^|[\n|;•])\s*(?:cccd|cmnd|can cuoc(?: cong dan)?|ho chieu|passport(?: number)?|"
+    rf"(?:^|[\n|;•])\s*{_LEAD}(?:cccd|cmnd|can cuoc(?: cong dan)?|ho chieu|passport(?: number)?|"
     r"identity (?:card|number)|national id|ssn|social security(?: number)?|"
+    r"ma so thue(?: ca nhan)?|tax (?:id|code|identification)(?: number)?|"
+    r"(?:so )?bao hiem xa hoi|(?:so )?bao hiem y te|"
+    r"social insurance(?: number)?|health insurance(?: number)?|"
     r"so (?:tai khoan|tk)|bank account(?: number)?|account number|iban|"
     r"suc khoe|tinh trang suc khoe|benh an|health(?: status)?|medical (?:condition|record)s?)"
     r"\b(?:\s*[:：=\-]|\s*$)"
+    rf"|(?:^|[\n|;•])\s*{_LEAD}(?:mst|(?:so )?bhxh|(?:so )?bhyt)\b(?:\s*[:：=\-]|\s+(?=\d)|\s*$)"
     r"|\b(?:toi|i)\s+(?:duoc chan doan|mac benh|bi benh|have been diagnosed|was diagnosed)\b"
     r"|\b(?:tien su benh|diagnosed with|medical history)\b"
     r"|\b[a-z]{1,2}\d{7,9}\b|\b(?:\d[ \t]*){12,19}\b",
@@ -95,8 +116,8 @@ def local_identity(text: str) -> tuple[str | None, str | None]:
         folded = _fold(line)
         field = "full_name" if _NAME_LABEL.match(folded) else None
         if re.match(
-            r"^\s*(?:dia chi(?: nha| thuong tru| hien tai)?|dia diem|location|city|"
-            r"home address|address)\s*[:：]",
+            rf"^\s*{_LEAD}(?:dia chi(?: nha| thuong tru| tam tru| hien tai)?|"
+            r"dia diem|location|city|home address|address)\s*[:：]",
             folded,
         ):
             field = "location"
@@ -119,8 +140,17 @@ def prepare_cv_for_ai(text: str, full_name: str | None) -> str:
     # the next unlabeled name from the header heuristic. Never infer an identity.
     for line in text.splitlines():
         header = line.strip()
-        if _PROFESSIONAL_SECTION.match(_fold(header)):
+        folded_header = _fold(header)
+        if _PROFESSIONAL_SECTION.match(folded_header):
             break
+        if _HEADER_PREFIX.match(folded_header):
+            remainder = re.split(r"[:：\-–—|]", header, maxsplit=1)[1].strip()
+            candidate_header = re.split(r"[\-–—|]", remainder, maxsplit=1)[0].strip()
+            if re.fullmatch(
+                r"[^\W\d_]+(?:[ \t]+[^\W\d_]+){1,5}", candidate_header
+            ) and not _PROFESSIONAL_SECTION.match(_fold(candidate_header)):
+                text = _mask_name(text, candidate_header)
+            continue
         if re.fullmatch(r"[^\W\d_]+(?:[ \t]+[^\W\d_]+){1,5}", header):
             text = _mask_name(text, header)
     return text
@@ -171,6 +201,8 @@ def anonymize(text: str, full_name: str | None) -> str:
             skip_value = not folded[private.end() :].strip()
             continue
         if _GENDER_LINE.fullmatch(folded):
+            continue
+        if _ICON_PRIVATE_LINE.match(line):
             continue
         if _GENDER_PHRASE.search(folded):
             continue
