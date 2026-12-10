@@ -52,6 +52,17 @@
 
 ## T41/T44 · 2026-12-06 · review
 
+T41 kết nối Google thật (yêu cầu tiếp theo): VERIFIED — chuẩn bị n8n named volume,
+callback localhost:35678, bridge nội bộ và API/DB CV giả riêng; W3 đã gắn credential
+riêng, endpoint ATS giữ tắt. Chờ người dùng tự cấp Google OAuth và lưu Calendar ID;
+chưa xác nhận tạo/đổi/hủy trên Google thật. Hướng dẫn: `docs/google-calendar-live.md`.
+
+VERIFIED 2026-12-08: khởi động lại ATS/n8n và các dependency local; health HTTP
+200, bridge/HMAC/ACK/sai chữ ký đạt. Gia hạn token ATS cùng scope do token cũ hết
+hạn; không thay Google credential. Đã chuẩn bị helper kiểm thử live có guard
+fixture/CSRF/UUID và lưu bằng chứng an toàn. Chờ chủ tài khoản nhập Client ID,
+cấp OAuth và Calendar ID lịch thử; Google tạo/đổi/hủy vẫn NOT TESTED.
+
 - VERIFIED: người dùng duyệt gói Google Calendar và CV cần kiểm tra với CV giả.
   Giữ stack, các kiểm soát AppSec và workflow cố định; không dùng multi-agent.
 - VERIFIED: hai migration mới 0015/0016; không sửa 0001–0014. Chỉ DB thử cô lập

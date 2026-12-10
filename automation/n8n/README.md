@@ -41,6 +41,9 @@ lượt gửi của ATS. Tránh gửi song song thủ công cùng một ID.
 
 ## W3 · Google Calendar (T41)
 
+Hướng dẫn cho máy local đang dùng cổng 35678:
+[Kết nối OAuth, Calendar ID và kiểm thử thật](../../docs/google-calendar-live.md).
+
 VERIFIED: W3 được duyệt cùng gói CV cần kiểm tra ngày 2026-12-06. Workflow
 `workflows/calendar.json` dùng `Verify HR ATS Event` và `Sync HR ATS Google Calendar`.
 W3 không cần Data Table: ID Google tất định, revision và ETag xử lý gửi lặp.
