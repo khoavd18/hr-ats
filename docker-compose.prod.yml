@@ -16,12 +16,16 @@ x-backend-common: &backend-common
   build:
     context: ./src
     dockerfile: backend/Dockerfile
+    args:
+      INSTALL_LOCAL_EMBEDDING: ${INSTALL_LOCAL_EMBEDDING:-true}
   env_file: .env.prod
   depends_on:
     db:
       condition: service_healthy
     redis:
       condition: service_healthy
+  security_opt:
+    - no-new-privileges:true
   restart: unless-stopped
   networks:
     - internal
@@ -46,6 +50,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     networks:
       - internal
@@ -53,14 +59,21 @@ services:
   # ── Redis ───────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
-    command: redis-server --save 60 1 --loglevel warning
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD phải được đặt trong .env.prod}
+    command:
+      - sh
+      - -c
+      - 'exec redis-server --save 60 1 --loglevel warning --requirepass "$$REDIS_PASSWORD"'
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
       interval: 10s
       timeout: 5s
       retries: 10
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     networks:
       - internal
@@ -76,15 +89,16 @@ services:
       - --port
       - "8000"
       - --workers
-      - "2"
+      - "${API_WORKERS:-2}"
       - --proxy-headers
       - --forwarded-allow-ips
-      - "*"
+      - "${TRUSTED_PROXY_IPS:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}"
     volumes:
       - storage_data:/app/src/backend/var/storage
+      - ai_models:/app/src/ai/var/models
     healthcheck:
       test: ["CMD", "python", "-c",
-             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
       interval: 30s
       timeout: 10s
       start_period: 60s
@@ -101,11 +115,12 @@ services:
       - -Q
       - ai,email,default
       - --concurrency
-      - "4"
+      - "${WORKER_CONCURRENCY:-2}"
       - --loglevel
       - info
     volumes:
       - storage_data:/app/src/backend/var/storage
+      - ai_models:/app/src/ai/var/models
     healthcheck:
       test: ["CMD", "celery", "-A", "app.workers.celery_app", "inspect", "ping", "-d",
              "celery@$$HOSTNAME", "--timeout", "5"]
@@ -127,7 +142,9 @@ services:
       - --scheduler
       - celery.schedulers:PersistentScheduler
       - --schedule
-      - var/celerybeat-schedule
+      - /app/src/backend/var/beat/celerybeat-schedule
+    volumes:
+      - beat_data:/app/src/backend/var/beat
 
   # ── Frontend (Next.js standalone) ───────────────────────────────────────────
   web:
@@ -144,6 +161,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     networks:
       - internal
@@ -161,6 +180,8 @@ services:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     networks:
       - internal
@@ -172,6 +193,8 @@ volumes:
   db_data:
   redis_data:
   storage_data:
+  beat_data:
+  ai_models:
   caddy_data:
   caddy_config:
 

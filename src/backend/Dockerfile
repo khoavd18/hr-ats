@@ -21,11 +21,17 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
 WORKDIR /app/src/backend
 
 # Cài dependency đã khóa cùng package AI nội bộ.
+# Đặt INSTALL_LOCAL_EMBEDDING=true khi production dùng EMBEDDING_PROVIDER=local (BAAI/bge-m3).
+ARG INSTALL_LOCAL_EMBEDDING=false
 COPY backend/pyproject.toml backend/uv.lock ./
 COPY ai/pyproject.toml ../ai/
 COPY ai/hr_ats_ai ../ai/hr_ats_ai
 
-RUN uv sync --frozen --no-dev
+RUN if [ "$INSTALL_LOCAL_EMBEDDING" = "true" ]; then \
+        uv sync --frozen --no-dev --extra local-embedding; \
+    else \
+        uv sync --frozen --no-dev; \
+    fi
 
 # ── Stage 2: runtime ──────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
@@ -52,7 +58,7 @@ COPY backend/app ./app
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations
 
-RUN mkdir -p var/storage ../ai/var && chown -R app:app var ../ai/var
+RUN mkdir -p var/storage var/beat ../ai/var/models && chown -R app:app var ../ai/var
 
 ENV PATH="/app/src/backend/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -61,9 +67,9 @@ ENV PATH="/app/src/backend/.venv/bin:$PATH" \
 
 USER app
 
-# Health check endpoint
+# Health check endpoint (khớp prefix /api/v1 trong app.main)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')" || exit 1
 
 EXPOSE 8000
 
