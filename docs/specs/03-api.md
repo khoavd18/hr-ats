@@ -44,6 +44,12 @@ và mã lỗi, không chứa payload hoặc thông tin kết nối.
 - `applications.rejected_reason_code` lưu mã chuẩn tương ứng `RejectedReason` (`missing_skills`, `missing_experience`, `salary_mismatch`, `no_response`, `hiring_unit_declined`, `other`).
 - `GET /reports/rejections?from=&to=&recruiter_id=&job_id=&hiring_unit_id=`: cùng bộ lọc và phạm vi quyền như `/reports/summary` (giữ `definition_status: "draft"`), trả `{period, total, unclassified, items}` phân bố theo 6 mã lý do chuẩn.
 
+### Contract T49 · Nhận diện kênh email tuyển dụng VN & tăng cường ẩn danh CV
+
+- `inbound_emails.channel` (`topcv|vietnamworks|linkedin|itviec|careerviet|glints|direct_email`, mặc định `direct_email`, migration `0021_inbound_channel`) phân loại chặt theo tên miền khớp chính xác hoặc subdomain của người gửi (từ chối tên miền giả mạo như `not-topcv.vn`, `topcv.vn.evil.invalid`). `match_job()` giữ nguyên ưu tiên mã `[JOB-XXXXXXXX]` và chỉ khớp một Job `open` duy nhất sau khi bỏ tiền tố `Re:`/`Fwd:`/`Chuyển tiếp:` và thẻ `[TopCV]`/`[VietnamWorks]`/`[ITviec]`/`[CareerViet]`/`[CareerBuilder]`/`[LinkedIn]`/`[Glints]`.
+- `queue_receipt()` và `receipt_candidate()` chặn gửi thư xác nhận tự động tới địa chỉ dạng `noreply`/`no-reply`/`do-not-reply`/`notifications`/`mailer-daemon`/`bounce`/`postmaster`.
+- `GET /reports/sources?from=&to=`: chỉ `admin`/`lead` (quyền `mailbox.view`), `Cache-Control: no-store`, từ chối 422 nếu truyền bộ lọc `recruiter_id`/`job_id`/`hiring_unit_id` không áp dụng cho toàn hộp thư. Trả `{period (draft), total_processed, total_ignored, items}` đủ 7 kênh, loại email đã `deleted_at` (khi purge T29, PII `from_email`/`subject`/`error` bị xoá còn cột danh mục `channel` được giữ nguyên).
+
 ### Contract T30 · Bảo vệ HTTP
 
 Mọi phản hồi API có CSP, nosniff và no-referrer theo spec 07, gồm lỗi và preflight.

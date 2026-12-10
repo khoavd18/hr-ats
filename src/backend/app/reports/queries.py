@@ -17,11 +17,13 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.permissions import ResourceScope, authorize
+from app.email.sources import INBOUND_CHANNELS
 from app.models import (
     Activity,
     AiFeedback,
     Application,
     CvFile,
+    InboundEmail,
     Interview,
     Job,
     JobMember,
@@ -36,6 +38,7 @@ from app.schemas.reports import (
     AgreementMetric,
     DailyCVs,
     FunnelStage,
+    InboundSourceBucket,
     InterviewMetric,
     MedianMetric,
     Metrics,
@@ -557,3 +560,40 @@ def rejection_reasons(
         for code in REJECTION_CODES
     ]
     return total, unclassified, items
+
+
+def inbound_sources(
+    session: Session, start: datetime, end: datetime
+) -> tuple[int, int, list[InboundSourceBucket]]:
+    """Draft mailbox-wide breakdown of non-deleted inbound emails by detected channel."""
+    rows = session.execute(
+        select(
+            InboundEmail.channel,
+            func.count().filter(InboundEmail.status == "processed").label("processed"),
+            func.count().filter(InboundEmail.status == "ignored").label("ignored"),
+        )
+        .where(
+            InboundEmail.deleted_at.is_(None),
+            _period(InboundEmail.received_at, start, end),
+        )
+        .group_by(InboundEmail.channel)
+    ).all()
+    by_channel: dict[str, tuple[int, int]] = {
+        row[0]: (int(row[1] or 0), int(row[2] or 0)) for row in rows
+    }
+    total_processed = sum(pair[0] for pair in by_channel.values())
+    total_ignored = sum(pair[1] for pair in by_channel.values())
+    items = [
+        InboundSourceBucket(
+            channel=channel,
+            processed=by_channel.get(channel, (0, 0))[0],
+            ignored=by_channel.get(channel, (0, 0))[1],
+            share=(
+                round(by_channel.get(channel, (0, 0))[0] / total_processed, 4)
+                if total_processed > 0
+                else None
+            ),
+        )
+        for channel in INBOUND_CHANNELS
+    ]
+    return total_processed, total_ignored, items

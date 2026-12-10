@@ -56,6 +56,11 @@ class InboundEmail(RecordMixin, SoftDeleteMixin, Base):
     __table_args__ = (
         CheckConstraint("attachment_count >= 0", name="ck_inbound_emails_attachment_count"),
         CheckConstraint("status IN ('processed', 'ignored')", name="ck_inbound_emails_status"),
+        CheckConstraint(
+            "channel IN ('topcv', 'vietnamworks', 'linkedin', 'itviec', "
+            "'careerviet', 'glints', 'direct_email')",
+            name="ck_inbound_emails_channel",
+        ),
     )
 
     message_id: Mapped[str | None] = mapped_column(Text, unique=True)
@@ -65,4 +70,7 @@ class InboundEmail(RecordMixin, SoftDeleteMixin, Base):
     attachment_count: Mapped[int]
     processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(20))
+    channel: Mapped[str] = mapped_column(
+        String(24), server_default=text("'direct_email'"), index=True
+    )
     error: Mapped[str | None] = mapped_column(Text)
