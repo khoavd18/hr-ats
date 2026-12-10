@@ -51,6 +51,36 @@
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
 
+## Đợt A · Production Readiness · 2026-12-10 · review
+
+- VERIFIED: sửa 3 lỗi cấu hình production:
+  1. Healthcheck ở `src/backend/Dockerfile`, `docker-compose.prod.yml`, `caddy/Caddyfile`
+     và `docs/deploy.md` chuyển từ `/health` (404) sang `/api/v1/health` khớp FastAPI.
+  2. `src/backend/Dockerfile` thêm `ARG INSTALL_LOCAL_EMBEDDING=false` (cài `--extra
+     local-embedding` khi `true`) và `docker-compose.prod.yml` bật mặc định `true`,
+     mount volume `ai_models:/app/src/ai/var/models` và tham số hóa `API_WORKERS`/`WORKER_CONCURRENCY`.
+  3. `caddy/Caddyfile` mở `max_size 501MiB` riêng cho `POST /api/v1/cv-files` (khớp
+     `MAX_BATCH_BYTES` của `upload_parser.py`) và giữ giới hạn `20MiB` cho mọi route khác.
+- VERIFIED: gia cố hạ tầng và sao lưu production: bật `REDIS_PASSWORD` (`--requirepass` +
+  healthcheck `REDISCLI_AUTH`), thay `--forwarded-allow-ips "*"` bằng `TRUSTED_PROXY_IPS`,
+  thêm `no-new-privileges:true`, mount volume `beat_data:/app/src/backend/var/beat`,
+  thay model placeholder `claude-haiku-5-5` trong `.env.prod.example`, bổ sung
+  `backup-storage.sh`/`restore-storage.sh` (kiểm path traversal và symlink/hardlink) và
+  CLI `app.scripts.preflight` kiểm cấu hình/extension/Alembic/Redis không lộ secret.
+- VERIFIED: cập nhật `.github/workflows/ci.yml` chạy đủ cả `calendar.test.cjs` và
+  `report.test.cjs`. Thêm `tests/unit/test_production_config.py` và `tests/unit/test_preflight.py`.
+- VERIFIED: Ruff check/format (262 file), mypy (130 source files), 43 pytest tập trung
+  (config/prod/preflight/system/hardening), 18/18 Node n8n contract tests, frontend
+  lint + typecheck, `docker compose config --quiet` (cả prod và overlay automation),
+  `caddy:2-alpine` validate cả `Caddyfile` và `automation.Caddyfile`, `preflight` chạy thật
+  trên PostgreSQL/Redis local, và kiểm thử `backup-storage.sh`/`restore-storage.sh` (kể cả
+  chặn symlink) trong container `debian:bookworm-slim`.
+- ASSUMED: các giá trị kỹ thuật mặc định `API_WORKERS=2`, `WORKER_CONCURRENCY=2`,
+  `KEEP_DAYS=14` ghi tại `docs/specs/open-questions.md` #122.
+- NOT TESTED: build image Docker mới với `INSTALL_LOCAL_EMBEDDING=true`, LLM/SMTP/IMAP/Telegram/Google
+  Calendar thật, tải production và review/CI/merge về `main`. Giữ thay đổi trên working tree
+  chờ người dùng xác nhận commit/merge và chọn phạm vi Đợt B.
+
 ## T45 · 2026-12-10 · review
 
 - VERIFIED: người dùng duyệt T45. Lịch 18:00 hằng ngày/08:30 thứ Hai chỉ tạo

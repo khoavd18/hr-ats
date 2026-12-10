@@ -1,0 +1,335 @@
+"""Production/staging preflight checks without printing secrets or PII."""
+
+import argparse
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from typing import Literal
+from urllib.parse import urlsplit
+
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
+from hr_ats_ai.llm import get_llm_client
+from pydantic import ValidationError
+from redis import Redis
+from sqlalchemy import text
+
+from app.core.config import BACKEND_ROOT, Settings
+from app.core.db import build_engine
+from app.core.errors import AppError
+
+CheckStatus = Literal["ok", "warn", "fail"]
+PLACEHOLDER_PREFIX = "THAY-BANG-"
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    name: str
+    status: CheckStatus
+    code: str
+    message: str
+
+
+def _check_llm(settings: Settings) -> CheckResult:
+    if settings.app_env == "prod" and settings.llm_provider == "fake":
+        return CheckResult(
+            "llm",
+            "fail",
+            "PROD_FAKE_LLM",
+            "Không được dùng LLM_PROVIDER=fake ở môi trường production.",
+        )
+    if settings.llm_provider != "fake":
+        model = settings.llm_model.strip()
+        if not model or PLACEHOLDER_PREFIX in model:
+            return CheckResult(
+                "llm",
+                "fail",
+                "LLM_MODEL_PLACEHOLDER",
+                "Cần điền LLM_MODEL đã được phê duyệt trước khi chạy thật.",
+            )
+    try:
+        get_llm_client(settings)
+    except AppError:
+        return CheckResult(
+            "llm",
+            "fail",
+            "LLM_CONFIGURATION_ERROR",
+            "Cấu hình LLM chưa hợp lệ hoặc thiếu API key.",
+        )
+    return CheckResult("llm", "ok", "LLM_CONFIG_OK", "Cấu hình LLM hợp lệ.")
+
+
+def _check_embedding(settings: Settings) -> CheckResult:
+    if settings.app_env == "prod" and settings.embedding_provider == "fake":
+        return CheckResult(
+            "embedding",
+            "fail",
+            "PROD_FAKE_EMBEDDING",
+            "Không được dùng EMBEDDING_PROVIDER=fake ở môi trường production.",
+        )
+    if settings.embedding_provider == "local":
+        if importlib.util.find_spec("sentence_transformers") is None:
+            return CheckResult(
+                "embedding",
+                "fail",
+                "LOCAL_EMBEDDING_MISSING_DEP",
+                "Thiếu sentence-transformers; cần build image với INSTALL_LOCAL_EMBEDDING=true.",
+            )
+        if not settings.embedding_model.strip():
+            return CheckResult(
+                "embedding",
+                "fail",
+                "EMBEDDING_MODEL_MISSING",
+                "EMBEDDING_MODEL không được để trống khi dùng local embedding.",
+            )
+    return CheckResult("embedding", "ok", "EMBEDDING_CONFIG_OK", "Cấu hình embedding hợp lệ.")
+
+
+def _check_ocr(settings: Settings) -> CheckResult:
+    if not settings.ocr_enabled:
+        return CheckResult(
+            "ocr",
+            "warn",
+            "OCR_DISABLED",
+            "OCR đang tắt; CV ảnh scan và PDF ảnh sẽ không trích xuất được.",
+        )
+    executable = shutil.which("tesseract")
+    if not executable:
+        return CheckResult(
+            "ocr",
+            "fail",
+            "TESSERACT_NOT_FOUND",
+            "Không tìm thấy lệnh tesseract trong môi trường chạy.",
+        )
+    try:
+        completed = subprocess.run(
+            [executable, "--list-langs"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return CheckResult(
+            "ocr",
+            "fail",
+            "TESSERACT_EXEC_FAILED",
+            "Không thể kiểm tra danh sách ngôn ngữ của Tesseract.",
+        )
+    if completed.returncode != 0:
+        return CheckResult(
+            "ocr",
+            "fail",
+            "TESSERACT_EXEC_FAILED",
+            "Tesseract trả lỗi khi kiểm tra danh sách ngôn ngữ.",
+        )
+    installed = {
+        line.strip()
+        for line in completed.stdout.splitlines()
+        if line.strip() and not line.lower().startswith("list of available")
+    }
+    required = {lang.strip() for lang in settings.tesseract_langs.split("+") if lang.strip()}
+    missing = sorted(required - installed)
+    if missing:
+        return CheckResult(
+            "ocr",
+            "fail",
+            "TESSERACT_LANGS_MISSING",
+            f"Thiếu gói ngôn ngữ Tesseract: {', '.join(missing)}.",
+        )
+    return CheckResult("ocr", "ok", "OCR_OK", "Tesseract OCR và gói ngôn ngữ đã sẵn sàng.")
+
+
+def _check_storage(settings: Settings) -> CheckResult:
+    if settings.storage_backend == "s3":
+        if not settings.s3_bucket.strip():
+            return CheckResult(
+                "storage",
+                "fail",
+                "S3_BUCKET_MISSING",
+                "Thiếu S3_BUCKET khi STORAGE_BACKEND=s3.",
+            )
+        return CheckResult("storage", "ok", "S3_CONFIG_OK", "Cấu hình S3 đã khai báo bucket.")
+    target = settings.storage_local_dir
+    probe = target if target.exists() else target.parent
+    if not probe.exists() or not probe.is_dir() or not os.access(probe, os.W_OK):
+        return CheckResult(
+            "storage",
+            "fail",
+            "LOCAL_STORAGE_UNWRITABLE",
+            "Thư mục lưu file cục bộ không tồn tại hoặc không có quyền ghi.",
+        )
+    return CheckResult("storage", "ok", "LOCAL_STORAGE_OK", "Thư mục lưu file cục bộ sẵn sàng ghi.")
+
+
+def _check_smtp(settings: Settings) -> CheckResult:
+    if settings.app_env != "prod":
+        return CheckResult("smtp", "ok", "SMTP_DEV_OK", "Cấu hình SMTP cho môi trường dev/test.")
+    host = settings.smtp_host.strip().lower()
+    if not host or host in {"localhost", "127.0.0.1", "::1", "mailpit"}:
+        return CheckResult(
+            "smtp",
+            "warn",
+            "SMTP_LOCAL_IN_PROD",
+            "SMTP_HOST đang trỏ cục bộ trong production; kiểm tra trước khi gửi email thật.",
+        )
+    if not settings.smtp_tls:
+        return CheckResult(
+            "smtp",
+            "warn",
+            "SMTP_TLS_DISABLED",
+            "SMTP_TLS đang tắt trong môi trường production.",
+        )
+    return CheckResult("smtp", "ok", "SMTP_CONFIG_OK", "Cấu hình SMTP production hợp lệ.")
+
+
+def _expected_alembic_heads() -> set[str]:
+    config = AlembicConfig(str(BACKEND_ROOT / "alembic.ini"))
+    return set(ScriptDirectory.from_config(config).get_heads())
+
+
+def _check_database(settings: Settings) -> CheckResult:
+    engine = build_engine(settings.database_url)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            extensions = {
+                row[0]
+                for row in conn.execute(
+                    text("SELECT extname FROM pg_extension WHERE extname IN ('vector', 'unaccent')")
+                )
+            }
+            if extensions != {"vector", "unaccent"}:
+                return CheckResult(
+                    "database",
+                    "fail",
+                    "DB_EXTENSIONS_MISSING",
+                    "PostgreSQL thiếu extension bắt buộc (vector hoặc unaccent).",
+                )
+            current_revs = {
+                row[0] for row in conn.execute(text("SELECT version_num FROM alembic_version"))
+            }
+            expected_heads = _expected_alembic_heads()
+            if current_revs != expected_heads:
+                return CheckResult(
+                    "database",
+                    "fail",
+                    "MIGRATION_NOT_AT_HEAD",
+                    "Schema database chưa ở bản Alembic mới nhất; cần chạy alembic upgrade head.",
+                )
+    except Exception:
+        return CheckResult(
+            "database",
+            "fail",
+            "DATABASE_UNAVAILABLE",
+            "Không thể kết nối PostgreSQL hoặc đọc bảng alembic_version.",
+        )
+    finally:
+        engine.dispose()
+    return CheckResult(
+        "database", "ok", "DATABASE_OK", "PostgreSQL, extension và migration đã ở bản mới nhất."
+    )
+
+
+def _check_redis(settings: Settings) -> CheckResult:
+    try:
+        with Redis.from_url(
+            settings.redis_url,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        ) as client:
+            if client.ping() is not True:
+                return CheckResult(
+                    "redis", "fail", "REDIS_UNAVAILABLE", "Redis không phản hồi ping."
+                )
+    except Exception:
+        return CheckResult("redis", "fail", "REDIS_UNAVAILABLE", "Không thể kết nối Redis.")
+    if settings.app_env == "prod" and urlsplit(settings.redis_url).password is None:
+        return CheckResult(
+            "redis",
+            "warn",
+            "REDIS_NO_PASSWORD",
+            "REDIS_URL không có mật khẩu trong môi trường production.",
+        )
+    return CheckResult("redis", "ok", "REDIS_OK", "Kết nối Redis thành công.")
+
+
+def run_preflight(settings: Settings, *, skip_live_deps: bool = False) -> list[CheckResult]:
+    results = [
+        _check_llm(settings),
+        _check_embedding(settings),
+        _check_ocr(settings),
+        _check_storage(settings),
+        _check_smtp(settings),
+    ]
+    if not skip_live_deps:
+        results.append(_check_database(settings))
+        results.append(_check_redis(settings))
+    return results
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Kiểm tra sẵn sàng cấu hình và hạ tầng hr-ats trước khi chạy thật."
+    )
+    parser.add_argument(
+        "--skip-live-deps",
+        action="store_true",
+        help="Chỉ kiểm tra cấu hình cục bộ, bỏ qua kết nối PostgreSQL và Redis.",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Trả mã lỗi 1 cả khi có cảnh báo (warn).",
+    )
+    args = parser.parse_args(argv)
+    try:
+        settings = Settings()
+    except ValidationError:
+        print(
+            json.dumps(
+                {
+                    "status": "fail",
+                    "checks": [
+                        {
+                            "name": "settings",
+                            "status": "fail",
+                            "code": "INVALID_SETTINGS",
+                            "message": (
+                                "Cấu hình môi trường chưa hợp lệ "
+                                "(kiểm tra SECRET_KEY, URL, múi giờ)."
+                            ),
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 1
+
+    results = run_preflight(settings, skip_live_deps=args.skip_live_deps)
+    has_fail = any(item.status == "fail" for item in results)
+    has_warn = any(item.status == "warn" for item in results)
+    overall: CheckStatus = "fail" if has_fail else ("warn" if has_warn else "ok")
+    print(
+        json.dumps(
+            {
+                "status": overall,
+                "app_env": settings.app_env,
+                "checks": [asdict(item) for item in results],
+            },
+            ensure_ascii=False,
+        )
+    )
+    if has_fail or (args.strict and has_warn):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

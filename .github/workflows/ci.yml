@@ -95,8 +95,8 @@ jobs:
       - name: Tests
         run: npm test
 
-      - name: n8n calendar contracts
-        run: node --test ../../automation/n8n/tests/calendar.test.cjs
+      - name: n8n workflow contracts
+        run: node --test ../../automation/n8n/tests/calendar.test.cjs ../../automation/n8n/tests/report.test.cjs
 
       - name: Build
         env:
