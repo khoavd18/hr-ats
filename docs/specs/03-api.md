@@ -59,9 +59,19 @@ chỉ kích thước đã biết vượt giới hạn. UI dịch mã lỗi bằn
 Các lỗi dùng `{"error":{"code":"...","message":"<tiếng Việt>"}}`: `AppError` giữ code/message/status do service định nghĩa; validation dùng `VALIDATION_ERROR` (422); không tìm thấy dùng `NOT_FOUND` (404); sai method dùng `METHOD_NOT_ALLOWED` (405); lỗi ngoài dự kiến dùng `INTERNAL_ERROR` (500). Không phản chiếu input validation, exception detail hoặc stack trace. Preflight CORS bị từ chối dùng `CORS_REJECTED` (400); origin được cho phép vẫn chỉ là `FRONTEND_ORIGIN`.
 
 ## Auth & user
-- `POST /auth/login` {email, password} · `POST /auth/logout` · `POST /auth/refresh` · `GET /auth/me`
-- `POST /auth/change-password`
-- `GET/POST /users`, `PATCH /users/{id}` (admin): tạo, đổi vai trò, khoá
+- `POST /auth/login` {email, password} · `POST /auth/logout` · `POST /auth/logout-all` · `POST /auth/refresh` · `GET /auth/me`
+- `GET /auth/sessions` · `DELETE /auth/sessions/{id}` · `POST /auth/sessions/revoke-others`
+- `POST /auth/change-password` · `POST /auth/forgot-password` · `POST /auth/reset-password`
+- `GET/POST /users`, `PATCH /users/{id}`, `POST /users/{id}/reset-password` (admin): tạo, đổi vai trò, khoá, đặt lại mật khẩu
+
+### Contract bổ sung T46 (đa thiết bị & đặt lại mật khẩu)
+- Mỗi lần đăng nhập tạo một bản ghi `user_sessions` (tối đa 10 phiên đang hoạt động mỗi tài khoản; đăng nhập mới tự thu hồi phiên cũ nhất nếu vượt hạn). JWT gắn thêm `sid` (UUID phiên) và `sver` (`refresh_version`).
+- `POST /auth/refresh` xoay `sver` trên đúng phiên đó (không ảnh hưởng thiết bị khác). Nếu token refresh đã xoay bị gửi lại (`sver` lệch), phiên đó bị thu hồi ngay và trả 401.
+- `POST /auth/logout` chỉ thu hồi phiên hiện tại; `POST /auth/logout-all` tăng `users.auth_version`, thu hồi toàn bộ phiên và xoá cookie.
+- `GET /auth/sessions` trả danh sách phiên đang hoạt động của chính người dùng (`id`, `device_label`, `ip_address`, `created_at`, `last_seen_at`, `expires_at`, `is_current`). `DELETE /auth/sessions/{id}` thu hồi đúng phiên thuộc người dùng (phiên của người khác trả 404). `POST /auth/sessions/revoke-others` thu hồi các phiên khác và trả `{revoked_count}`.
+- `POST /auth/forgot-password` (công khai + CSRF + rate limit 10/phút/client) nhận `{email}` và luôn trả 202 cùng một thông báo (chống dò email). Với tài khoản đang hoạt động, sinh token ngẫu nhiên, chỉ lưu băm HMAC-SHA256 trong `password_reset_tokens` (hiệu lực 30 phút), ghi `audit_log` (`auth.password_reset_requested`) và xếp hàng worker gửi email đặt lại mật khẩu.
+- `POST /auth/reset-password` (công khai + CSRF + rate limit 10/phút/client) nhận `{token, new_password}` (12–128 ký tự). Token sai/hết hạn/đã dùng trả 400 `INVALID_RESET_TOKEN`. Thành công đổi mật khẩu, gỡ khoá đăng nhập, vô hiệu mọi token reset cũ, thu hồi mọi phiên đang hoạt động, ghi `audit_log` (`auth.password_reset_completed`) và trả 204.
+- `POST /users/{id}/reset-password` (chỉ admin + CSRF) nhận `{new_password}` (12–128 ký tự); cấm admin tự đặt lại mật khẩu của mình (409 `SELF_PASSWORD_RESET`). Thành công đổi mật khẩu, gỡ khoá đăng nhập, thu hồi mọi phiên/token reset cũ, ghi `audit_log` (`user.password_reset`) và trả 204.
 
 ### Contract chi tiết T04
 

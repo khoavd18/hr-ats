@@ -3,7 +3,7 @@ import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 from argon2 import PasswordHasher
@@ -15,6 +15,7 @@ from app.models.users import User
 
 ACCESS_SECONDS = 30 * 60
 REFRESH_SECONDS = 7 * 24 * 60 * 60
+RESET_TOKEN_SECONDS = 30 * 60
 password_hasher = PasswordHasher()
 # Equal-cost verification for missing accounts; the value is random and never usable for login.
 _dummy_hash = password_hasher.hash(secrets.token_urlsafe(32))
@@ -75,8 +76,60 @@ def validate_csrf(cookie: str | None, header: str | None, settings: Settings) ->
         raise AppError("CSRF_INVALID", "Vui lòng tải lại trang rồi thử lại.", 403)
 
 
+def reset_token_digest(raw_token: str, settings: Settings) -> str:
+    return hmac.new(
+        settings.secret_key.get_secret_value().encode(),
+        ("password-reset:" + raw_token).encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def new_reset_token(settings: Settings) -> tuple[str, str]:
+    raw_token = secrets.token_urlsafe(32)
+    return raw_token, reset_token_digest(raw_token, settings)
+
+
+def summarize_user_agent(user_agent: str | None) -> str:
+    if not user_agent:
+        return "Thiết bị không rõ"
+    ua = user_agent[:512].lower()
+    if "edg/" in ua or "edge/" in ua:
+        browser = "Edge"
+    elif "opr/" in ua or "opera" in ua:
+        browser = "Opera"
+    elif "firefox/" in ua:
+        browser = "Firefox"
+    elif "chrome/" in ua or "crios/" in ua:
+        browser = "Chrome"
+    elif "safari/" in ua:
+        browser = "Safari"
+    else:
+        browser = "Trình duyệt"
+
+    if "iphone" in ua or "ipad" in ua:
+        os_name = "iOS"
+    elif "android" in ua:
+        os_name = "Android"
+    elif "windows" in ua:
+        os_name = "Windows"
+    elif "mac os x" in ua or "macintosh" in ua:
+        os_name = "macOS"
+    elif "linux" in ua:
+        os_name = "Linux"
+    else:
+        os_name = "Thiết bị khác"
+    return f"{browser} · {os_name}"[:120]
+
+
 def encode_token(
-    user: User, kind: str, csrf: str, settings: Settings, *, auth_version: int | None = None
+    user: User,
+    kind: str,
+    csrf: str,
+    settings: Settings,
+    *,
+    auth_version: int | None = None,
+    session_id: UUID | None = None,
+    session_version: int = 0,
 ) -> str:
     now = utcnow()
     lifetime = ACCESS_SECONDS if kind == "access" else REFRESH_SECONDS
@@ -85,6 +138,8 @@ def encode_token(
             "sub": str(user.id),
             "type": kind,
             "ver": user.auth_version if auth_version is None else auth_version,
+            "sid": str(session_id or uuid4()),
+            "sver": session_version,
             "csrf": csrf_digest(csrf),
             "iat": now,
             "exp": now + timedelta(seconds=lifetime),
@@ -107,12 +162,14 @@ def decode_token(token: str | None, kind: str, settings: Settings) -> dict[str, 
             algorithms=["HS256"],
             issuer="hr-ats",
             audience="hr-ats-web",
-            options={"require": ["sub", "type", "ver", "csrf", "iat", "exp", "jti"]},
+            options={"require": ["sub", "type", "ver", "sid", "sver", "csrf", "iat", "exp", "jti"]},
         )
         UUID(payload["sub"])
+        UUID(payload["sid"])
         if (
             payload["type"] != kind
             or type(payload["ver"]) is not int
+            or type(payload["sver"]) is not int
             or not isinstance(payload["csrf"], str)
         ):
             raise ValueError

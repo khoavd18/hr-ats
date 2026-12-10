@@ -24,8 +24,10 @@ const errorKeys: Record<string, TranslationKey> = {
   CSRF_INVALID: "api.csrf",
   INVALID_CREDENTIALS: "auth.invalidCredentials",
   ACCOUNT_LOCKED: "auth.locked",
+  INVALID_RESET_TOKEN: "auth.invalidResetToken",
   EMAIL_EXISTS: "users.emailExists",
   SELF_LOCKOUT: "users.selfLockout",
+  SELF_PASSWORD_RESET: "users.selfPasswordReset",
   INVALID_HIRING_UNIT: "jobs.unitRequired",
   INVALID_JOB_USER: "api.validation",
   EMBEDDING_UNAVAILABLE: "api.unavailable",
@@ -107,7 +109,12 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
   try {
     return await request<T>(path, options);
   } catch (error) {
-    const canRefresh = !path.startsWith("/auth/") || path === "/auth/me";
+    const canRefresh =
+      !path.startsWith("/auth/") ||
+      path === "/auth/me" ||
+      path.startsWith("/auth/sessions") ||
+      path === "/auth/change-password" ||
+      path === "/auth/logout-all";
     if (!(error instanceof ApiError) || error.status !== 401 || !canRefresh) throw error;
     if (!getCsrfToken()) {
       if (typeof window !== "undefined") window.dispatchEvent(new Event("auth:unauthorized"));

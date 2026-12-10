@@ -1,10 +1,16 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request, Response
 
-from app.api.dependencies import DB, CurrentUser
-from app.schemas.users import UserCreate, UserList, UserPatch, UserResponse
+from app.api.dependencies import DB, CurrentUser, client_ip
+from app.schemas.users import (
+    AdminResetPasswordInput,
+    UserCreate,
+    UserList,
+    UserPatch,
+    UserResponse,
+)
 from app.services import users
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -28,3 +34,16 @@ def create_user(data: UserCreate, session: DB, actor: CurrentUser):
 @router.patch("/{user_id}", response_model=UserResponse)
 def update_user(user_id: UUID, data: UserPatch, session: DB, actor: CurrentUser):
     return users.update_user(session, actor, user_id, data)
+
+
+@router.post("/{user_id}/reset-password", status_code=204)
+def reset_user_password(
+    user_id: UUID,
+    data: AdminResetPasswordInput,
+    request: Request,
+    response: Response,
+    session: DB,
+    actor: CurrentUser,
+) -> None:
+    users.reset_user_password(session, actor, user_id, data, ip_address=client_ip(request))
+    response.headers["Cache-Control"] = "no-store"
