@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
@@ -134,13 +135,22 @@ function ReportsView({ userId, team }: { userId: string; team: boolean }) {
         title={t("nav.reports")}
         description={team ? t("reports.teamScope") : t("reports.ownScope")}
         action={
-          <Button
-            variant="outline"
-            disabled={!report.data || report.isError || report.isFetching || exporting || unapplied}
-            onClick={() => void exportExcel()}
-          >
-            {exporting ? t("ranking.exporting") : t("ranking.export")}
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            {team && (
+              <Button asChild variant="outline">
+                <Link href="/reports/drafts">{t("reportDrafts.title")}</Link>
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              disabled={
+                !report.data || report.isError || report.isFetching || exporting || unapplied
+              }
+              onClick={() => void exportExcel()}
+            >
+              {exporting ? t("ranking.exporting") : t("ranking.export")}
+            </Button>
+          </div>
         }
       />
       {exportError && <p role="alert">{exportError}</p>}

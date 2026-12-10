@@ -30,6 +30,7 @@ EVENT_KINDS: dict[str, IntegrationKind] = {
     "interview.cancelled": "pipeline",
     "task.overdue": "overdue",
     "report.daily_ready": "daily-report",
+    "report.approved": "daily-report",
     "interview.calendar_changed": "calendar",
 }
 
@@ -90,10 +91,11 @@ def validate_payload(event_type: str, payload: Payload) -> None:
             and is_report_date(payload.get("report_date"))
             and all(is_count(payload.get(key)) for key in counts)
         )
-    elif event_type == "interview.calendar_changed":
+    elif event_type in {"interview.calendar_changed", "report.approved"}:
+        reference = "report_id" if event_type == "report.approved" else "interview_id"
         valid = (
-            set(payload) == {"interview_id", "revision"}
-            and is_reference(payload.get("interview_id"))
+            set(payload) == {reference, "revision"}
+            and is_reference(payload.get(reference))
             and is_count(payload.get("revision"), minimum=1)
         )
     else:
@@ -101,7 +103,7 @@ def validate_payload(event_type: str, payload: Payload) -> None:
     metadata = {
         key: value
         for key, value in payload.items()
-        if key not in {"application_id", "interview_id"}
+        if key not in {"application_id", "interview_id", "report_id"}
     }
     if not valid or redact(metadata) != metadata:
         raise ValueError("Invalid integration event metadata")

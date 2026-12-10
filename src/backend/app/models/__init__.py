@@ -12,6 +12,7 @@ from app.models.integrations import (
 from app.models.jobs import HiringUnit, Job, JobMember
 from app.models.privacy import DataRequest, ErasedContact
 from app.models.recruitment import Interview, Offer, Placement
+from app.models.report_approvals import ReportDelivery, ReportDraft
 from app.models.tasks import Task
 from app.models.users import User, UserRole
 
@@ -37,6 +38,8 @@ __all__ = [
     "Offer",
     "OverdueWebhookEvent",
     "Placement",
+    "ReportDelivery",
+    "ReportDraft",
     "StageEvent",
     "Task",
     "User",

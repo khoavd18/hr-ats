@@ -169,7 +169,27 @@ Hệ thống hỗ trợ gửi email **mời phỏng vấn**, **thư từ chối*
    - Tiến trình theo vị trí tuyển dụng
    - Thống kê theo từng recruiter
 
-> 💡 Hệ thống tự động gửi email báo cáo tóm tắt vào **8:00 SA hằng ngày** và **8:00 SA thứ Hai** hằng tuần đến địa chỉ email của bạn (nếu được bật).
+### Kiểm tra và gửi báo cáo (dành cho quản lý)
+
+Hệ thống tạo bản chờ duyệt lúc **18:00 hằng ngày** và **08:30 thứ Hai** theo
+giờ Việt Nam. Báo cáo tuần lấy tuần vừa kết thúc. Báo cáo chỉ được gửi khi quản
+lý xác nhận; bạn cũng có thể chủ động tạo bản ngày hoặc tuần.
+
+1. Trong **Báo cáo**, mở **Báo cáo chờ duyệt**, chọn bản cần kiểm tra hoặc bấm
+   **Tạo báo cáo**. Đợi nội dung sẵn sàng; nếu tạo lỗi, bấm **Tạo lại nội dung AI**.
+2. Đọc **Số liệu đã chốt** và gợi ý ban đầu. Số liệu giữ theo thời điểm tạo;
+   nhãn định nghĩa KPI còn là bản nháp, chưa phải tiêu chuẩn hiệu suất đã duyệt.
+3. Sửa **Nội dung sau khi kiểm tra** nếu cần, rồi **Lưu nội dung**. Chỉ nhận xét
+   về số liệu, không thêm tên ứng viên, thông tin liên hệ hoặc đường dẫn.
+4. Chọn người nhận email trong danh sách quản lý và/hoặc **Telegram** đã bật.
+   Bấm **Xem trước để duyệt**, kiểm nội dung/nơi nhận, rồi **Duyệt và gửi**.
+5. Xem **Kết quả gửi báo cáo** của từng nơi nhận. Chỉ bấm **Gửi lại kênh bị lỗi**
+   khi hệ thống cho phép. Trạng thái **Cần kiểm tra trước khi gửi lại** cần quản
+   trị kiểm tra kênh nhận trước, tránh gửi trùng.
+
+Sau duyệt, nội dung được giữ nguyên. Nếu báo cáo vừa bị người khác thay đổi,
+tải lại và kiểm tra trước khi duyệt. Recruiter vẫn xem báo cáo của mình ở trang
+báo cáo hiện tại; chức năng duyệt báo cáo toàn nhóm chỉ dành cho quản lý.
 
 <!-- [ẢNH CHỤP MÀN HÌNH: trang báo cáo] -->
 

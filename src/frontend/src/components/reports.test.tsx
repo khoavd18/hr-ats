@@ -158,6 +158,7 @@ it("limits a recruiter to own totals and own row, including all scoped Job optio
   expect(screen.queryByText("Người giả B")).not.toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: t("reports.recruiter") })).not.toBeInTheDocument();
   expect(screen.getByText(t("reports.ownScope"))).toBeVisible();
+  expect(screen.queryByRole("link", { name: t("reportDrafts.title") })).not.toBeInTheDocument();
   expect(
     within(within(reportTable()).getAllByRole("row")[1]).getAllByRole("cell")[1],
   ).toHaveTextContent(/^2$/);
@@ -185,6 +186,10 @@ it.each(["lead", "admin"])(
     show();
     await screen.findByRole("table", { name: t("reports.recruiters") });
     expect(within(reportTable()).getAllByRole("row")).toHaveLength(4);
+    expect(screen.getByRole("link", { name: t("reportDrafts.title") })).toHaveAttribute(
+      "href",
+      "/reports/drafts",
+    );
     expect(
       within(screen.getByRole("region", { name: t("reports.metrics") })).getByText("1.200"),
     ).toBeVisible();

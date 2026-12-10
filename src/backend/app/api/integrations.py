@@ -15,7 +15,7 @@ from app.reports import service as reports
 from app.schemas.calendar import CalendarReceipt, CalendarSnapshot
 from app.schemas.reports import ReportInput, SummaryReport
 from app.schemas.tasks import TaskCreate
-from app.services import calendar_sync, tasks
+from app.services import calendar_sync, report_delivery, tasks
 from app.services.audit import record_audit
 from app.services.integration_tokens import ServiceScope, authenticate_token
 
@@ -65,6 +65,31 @@ def require_scope(scope: ServiceScope):
 CreateTaskSponsor = Annotated[User, Depends(require_scope("tasks:create"))]
 SummarySponsor = Annotated[User, Depends(require_scope("reports:summary"))]
 CalendarSponsor = Annotated[User, Depends(require_scope("calendar:sync"))]
+ReportSponsor = Annotated[User, Depends(require_scope("reports:deliver"))]
+
+
+@router.post("/reports/{report_id}/claim", response_model=report_delivery.ClaimedReport)
+def claim_report(
+    report_id: UUID,
+    body: report_delivery.ReportClaim,
+    response: Response,
+    session: DB,
+    sponsor: ReportSponsor,
+):
+    response.headers["Cache-Control"] = "no-store"
+    return report_delivery.claim(session, sponsor, report_id, body)
+
+
+@router.post("/reports/{report_id}/receipt")
+def report_receipt(
+    report_id: UUID,
+    body: report_delivery.ReportReceipt,
+    response: Response,
+    session: DB,
+    sponsor: ReportSponsor,
+):
+    response.headers["Cache-Control"] = "no-store"
+    return {"applied": report_delivery.receipt(session, sponsor, report_id, body)}
 
 
 @router.get("/calendar/interviews/{interview_id}", response_model=CalendarSnapshot)

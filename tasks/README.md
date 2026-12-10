@@ -63,6 +63,7 @@ Trạng thái task trong `PROGRESS.md`: `todo` → `review` (agent làm xong) �
 | T42 | Nhận CV từ form W6 | T39, T40, pháp chế và `-RequireApproval` | Tuỳ chọn |
 | T43 | Đăng tin tuyển dụng W7 | T39, T40 và duyệt riêng | Tuỳ chọn |
 | T44 | Hàng đợi CV cần kiểm tra | T24, T29, T30; người dùng đã duyệt cùng gói T41 | Vận hành HR |
+| T45 | Báo cáo AI có quản lý duyệt trước gửi | T28, T35–T40; người dùng duyệt 2026-12-10 | Báo cáo có duyệt |
 
 **Mốc M1** là bản đầu tiên HR dùng được: tạo Job, kéo thả CV, xem xếp hạng có lý do, phản hồi AI, tìm trong kho CV, xuất Excel.
 

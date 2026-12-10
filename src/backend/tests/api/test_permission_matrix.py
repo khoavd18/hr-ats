@@ -24,19 +24,23 @@ from app.models import (
     DataRequest,
     EmailMessage,
     EmailTemplate,
+    IntegrationEvent,
     Interview,
     JobMember,
     Offer,
     Placement,
+    ReportDelivery,
+    ReportDraft,
     StageEvent,
     Task,
+    User,
     WebhookEndpoint,
 )
 from app.models.enums import ApplicationStage, ProcessingStatus
 from app.models.users import UserRole
 from app.services.integration_tokens import SERVICE_SCOPES, issue_token
 from app.storage import LocalStorage
-from app.workers import email, tasks
+from app.workers import email, reports, tasks
 from app.workers.integration_webhooks import deliver_integration_webhooks
 from tests.api.test_pipeline import seed_records
 from tests.auth_helpers import csrf_headers
@@ -193,6 +197,58 @@ CASES = [
     ),
     Case(
         "service-summary", "GET", "/integrations/reports/summary", "service", params=REPORT_PERIOD
+    ),
+    Case("draft-list", "GET", "/report-drafts", "manager"),
+    Case("draft-options", "GET", "/report-drafts/options", "manager"),
+    Case("draft-create", "POST", "/report-drafts", "manager", {"kind": "daily"}, status=202),
+    Case("draft-detail", "GET", "/report-drafts/{report_id}", "manager"),
+    Case(
+        "draft-edit",
+        "PATCH",
+        "/report-drafts/{report_id}",
+        "manager",
+        {"expected_revision": 1, "text": "Cần xem lại tiến độ trong kỳ."},
+    ),
+    Case(
+        "draft-regenerate",
+        "POST",
+        "/report-drafts/{report_id}/regenerate",
+        "manager",
+        {"expected_revision": 1},
+        status=202,
+    ),
+    Case(
+        "draft-approve",
+        "POST",
+        "/report-drafts/{report_id}/approve",
+        "manager",
+        {"expected_revision": 1, "email_recipient_ids": ["$report_recipient_id"]},
+    ),
+    Case(
+        "draft-retry",
+        "POST",
+        "/report-drafts/{report_id}/retry",
+        "manager",
+        {"delivery_id": "$report_delivery_id"},
+    ),
+    Case(
+        "service-report-claim",
+        "POST",
+        "/integrations/reports/{report_id}/claim",
+        "service",
+        {"delivery_id": "$report_event_id", "revision": 1},
+    ),
+    Case(
+        "service-report-receipt",
+        "POST",
+        "/integrations/reports/{report_id}/receipt",
+        "service",
+        {
+            "delivery_id": "$report_event_id",
+            "revision": 1,
+            "outcome": "sent",
+            "telegram_message_id": 123,
+        },
     ),
     Case("service-cv", "POST", "/integrations/cv-files", "service", status=403),
     Case(
@@ -393,6 +449,12 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         settings.integration_webhooks_enabled = True
         monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
         db_session.add(WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/calendar", enabled=True))
+    if case.name.startswith("service-report-"):
+        settings.integration_webhooks_enabled = True
+        monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
+        db_session.add(
+            WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/daily-report", enabled=True)
+        )
     app.dependency_overrides[get_settings] = lambda: settings
     cv_file = CvFile(
         candidate_id=records.candidate.id,
@@ -453,6 +515,58 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
     db_session.add(message)
     if case.name == "placement-edit":
         db_session.add(placement)
+    report_id = report_recipient_id = report_delivery_id = report_event_id = None
+    if case.name.startswith(("draft-", "service-report-")):
+        from hr_ats_ai.report_narrative import EMPTY_REPORT_TEXT, SNAPSHOT_KEYS
+
+        from app.services.report_delivery import prepare_deliveries
+
+        report_manager = User(
+            email="matrix-report-manager@example.invalid",
+            full_name="Quản lý báo cáo giả",
+            role=UserRole.admin,
+            password_hash="synthetic-unused",
+        )
+        db_session.add(report_manager)
+        db_session.flush()
+        approved = case.name == "draft-retry" or case.name.startswith("service-report-")
+        report = ReportDraft(
+            kind="daily",
+            from_date=date(2026, 11, 1),
+            to_date=date(2026, 11, 2),
+            as_of=datetime.now(UTC),
+            snapshot={key: 0 for key in SNAPSHOT_KEYS},
+            status="approved" if approved else "ready",
+            text=EMPTY_REPORT_TEXT,
+            ai_text=EMPTY_REPORT_TEXT,
+            ai_model="fake",
+            ai_prompt_version="v1",
+            approved_by=report_manager.id if approved else None,
+            approved_at=datetime.now(UTC) if approved else None,
+            approved_revision=1 if approved else None,
+        )
+        db_session.add(report)
+        db_session.flush()
+        report_id, report_recipient_id = report.id, report_manager.id
+        if approved:
+            telegram = case.name.startswith("service-report-")
+            prepare_deliveries(
+                db_session,
+                report,
+                report_manager,
+                [] if telegram else [report_manager.id],
+                telegram,
+            )
+            delivery = db_session.scalar(
+                select(ReportDelivery).where(ReportDelivery.report_id == report.id)
+            )
+            report_delivery_id, report_event_id = delivery.id, delivery.integration_event_id
+            if case.name == "draft-retry":
+                delivery.status = "failed"
+                report_mail = db_session.get(EmailMessage, delivery.email_message_id)
+                report_mail.status, report_mail.scheduled_for = "failed", None
+            elif case.name == "service-report-receipt":
+                delivery.status = "sending"
     db_session.commit()
     published = Mock()
     for task_object in (
@@ -460,6 +574,7 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         tasks.score_application,
         tasks.rescore_job,
         email.send_email_message,
+        reports.generate_report_draft,
     ):
         monkeypatch.setattr(task_object, "apply_async", published)
     csrf = security.new_csrf(settings)
@@ -499,6 +614,10 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         "consent_at": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
         "scheduled_at": interview.scheduled_at.isoformat(),
         "kind": "overdue",
+        "report_id": str(report_id),
+        "report_recipient_id": str(report_recipient_id),
+        "report_delivery_id": str(report_delivery_id),
+        "report_event_id": str(report_event_id),
     }
     return ids, records, published, service_auth
 
@@ -519,7 +638,19 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
         expected = case.status if scope == "integration" else 401
     elif scope == "integration":
         expected = 401
-    models = (Activity, AuditLog, Application, Candidate, CvFile, EmailMessage, Task, DataRequest)
+    models = (
+        Activity,
+        AuditLog,
+        Application,
+        Candidate,
+        CvFile,
+        EmailMessage,
+        Task,
+        DataRequest,
+        ReportDraft,
+        ReportDelivery,
+        IntegrationEvent,
+    )
     before = [db_session.scalar(select(func.count()).select_from(model)) for model in models]
     old_name, old_title, old_owner = (
         records.candidate.full_name,

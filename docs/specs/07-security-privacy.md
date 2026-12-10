@@ -31,6 +31,7 @@ CV là dữ liệu cá nhân, thuộc phạm vi Luật Bảo vệ dữ liệu c�
 | Quản lý mẫu email, đơn vị tuyển | Có | Có | Không |
 | Quản lý user, yêu cầu xoá dữ liệu, audit log | Có | Không | Không |
 | Báo cáo | Cả team | Cả team | Của mình |
+| Nháp báo cáo AI: xem/sửa/duyệt/gửi lại (T45) | Có | Có | Không |
 Kiểm tra quyền ở tầng service (hàm `authorize(user, action, resource)`), có test cho từng ô của bảng.
 T16: `cv_bank.search` chỉ trả DTO tóm tắt không có liên hệ, raw CV hoặc Job
 membership; không cấp quyền file/chi tiết. Gợi ý kiểm owner/member Job từ DB,
@@ -43,6 +44,24 @@ owner/member từ DB như jobs.view trước khi áp dụng body. Danh sách Job
 ngay trong SQL, bao gồm total. `/jobs/options` chỉ trả id/name user/đơn vị đang
 hoạt động cho form; không trả email, liên hệ hay quyền quản trị. Quản lý đơn vị
 vẫn chỉ admin/lead. Chi tiết mặc định chưa chốt tại câu hỏi #52.
+
+### T45 · Ranh giới báo cáo đã duyệt
+
+VERIFIED: AI chỉ nhận bảy tổng số nguyên không âm theo [spec 11](11-ai-report-approval.md),
+không tên người/Job, CV hoặc liên hệ. AI chọn các câu trung tính được kiểm khớp
+snapshot, không đặt ngưỡng hay sinh số liệu mới. Nhận xét do quản lý sửa có guard
+liên hệ/URL/markup/marker danh tính, tối đa 2000 ký tự; guard là quy tắc, không
+phải NER hoàn chỉnh. HR vẫn chịu trách nhiệm kiểm nội dung trước khi duyệt.
+
+Approval và outbox cùng transaction, publish sau commit; snapshot/revision đã
+duyệt không sửa được. Sender kiểm lại quyền người duyệt/người nhận và nội dung.
+Chặn báo cáo T28 hoặc event `report.daily_ready` cũ không có approval. Audit chỉ
+giữ ID/revision/số đích, không nhận xét, địa chỉ hoặc provider output.
+
+Token `reports:deliver` chỉ claim/receipt bản đã duyệt; tài khoản bảo trợ phải
+còn active và admin/lead. Webhook W4 chỉ có ID báo cáo/revision, n8n lấy đúng
+nội dung đã duyệt sau claim. Lỗi timeout hoặc trạng thái không chắc chắn không
+được tự gửi lại; không hứa exactly-once qua SMTP/Telegram.
 
 ## Dữ liệu cá nhân
 - Không gửi email/SĐT gốc cho LLM (xem `04` bước 2). Chấm điểm và embedding chỉ dùng `anonymized_text`.

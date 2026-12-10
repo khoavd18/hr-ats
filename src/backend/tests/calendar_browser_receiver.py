@@ -6,11 +6,12 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from threading import Lock, Thread
 from urllib.parse import unquote, urlsplit
 
 from app.core.config import BACKEND_ROOT
+from tests.local_http_server import local_http_server
 
 
 class FakeCalendar:
@@ -79,7 +80,7 @@ class FakeCalendar:
             def log_message(self, *args):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Google)
+        self.server = local_http_server(Google)
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.origin = f"http://127.0.0.1:{self.server.server_port}"

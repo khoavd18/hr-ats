@@ -200,11 +200,15 @@ class FakeLLM(_BaseLLM):
     def _generate(
         self, system: str, user: str, schema: type[BaseModel], temperature: float
     ) -> _Completion:
+        from hr_ats_ai.report_narrative import ReportNarrativeOutput, _expected_sentences
+
         try:
             payload = json.loads(user)
             if not isinstance(payload, dict):
                 raise ValueError
-            if schema is ScoreOutput:
+            if schema is ReportNarrativeOutput:
+                data: dict[str, Any] = {"text": " ".join(_expected_sentences(payload["snapshot"]))}
+            elif schema is ScoreOutput:
                 text = payload["anonymized_text"]
                 criteria = []
                 for kind, key in (("must", "must_have"), ("nice", "nice_to_have")):

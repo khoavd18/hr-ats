@@ -597,6 +597,36 @@ chưa nằm trong T25; lịch sử hồ sơ dùng GET applications/{id} hiện c
 - `GET /reports/ai-agreement?from=&to=` → tỉ lệ đồng ý với AI
 - `GET /reports/export.xlsx?...`
 
+### Contract T45 · Báo cáo AI có duyệt
+
+VERIFIED: hợp đồng tại [spec 11](11-ai-report-approval.md). Tám route dưới
+`/report-drafts` chỉ dành cho admin/lead đang hoạt động; session/CSRF cho mutation,
+phản hồi thành công `no-store`. Recruiter và token dịch vụ không đọc được nháp.
+
+| Phương thức, đường dẫn | Body hoặc phản hồi |
+|---|---|
+| `GET /report-drafts?page=1&page_size=20` | `{items,total}`, page_size tối đa 100 |
+| `GET /report-drafts/options` | Quản lý nhận email đang hoạt động và `telegram_enabled` |
+| `POST /report-drafts` | `{kind: daily|weekly, report_date?: YYYY-MM-DD}`; 202 |
+| `GET /report-drafts/{report_id}` | Snapshot, nhận xét hiện tại/gốc AI, revision, duyệt và trạng thái từng đích |
+| `PATCH /report-drafts/{report_id}` | `{expected_revision,text}`; tăng revision |
+| `POST /report-drafts/{report_id}/regenerate` | `{expected_revision}`; 202, tăng revision |
+| `POST /report-drafts/{report_id}/approve` | `{expected_revision,email_recipient_ids,send_telegram}` |
+| `POST /report-drafts/{report_id}/retry` | `{delivery_id}`; chỉ lỗi xác định chưa gửi |
+
+Ít nhất một đích, tối đa 50 người nhận email; không nhận địa chỉ tự nhập hoặc
+Chat ID. Snapshot chỉ có bảy tổng số trong spec 11, `definition_status: draft`.
+Tạo cùng loại/kỳ dùng lại bản đã chốt. Stale revision hoặc thay bản đã duyệt
+trả 409; duyệt lại cùng revision/đích không tạo thêm bản gửi. Nội dung sai guard
+hoặc schema trả 422, không phản chiếu đầu vào. `report_date` nếu có dùng mốc
+18:00 giờ Việt Nam; tuần luôn là tuần thứ Hai–Chủ nhật đã kết thúc.
+
+Hai route `POST /integrations/reports/{report_id}/claim` và `…/receipt` chỉ
+nhận Bearer scope `reports:deliver`, bảo trợ còn quyền quản lý, bản đã duyệt
+và đúng outbox event/revision. Claim nhận `{delivery_id,revision}`; receipt
+thêm `outcome: sent|failed|uncertain`, `telegram_message_id` khi sent. Scope
+này không cấp quyền xem nháp, sửa nội dung, đổi đích hoặc duyệt báo cáo.
+
 ### Contract T26
 
 Năm endpoint cùng query model: `from` và `to` bắt buộc dạng YYYY-MM-DD;

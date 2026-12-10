@@ -23,6 +23,10 @@ HTTP_TIMEOUT = 5.0
 def send_event(
     settings: Settings, path: str, event: IntegrationEvent, now: datetime
 ) -> bool | Literal["retry"]:
+    # Old scheduled broadcasts have no human approval. Do not deliver a queued
+    # pre-upgrade event after enabling the reviewed-report workflow.
+    if event.event_type == "report.daily_ready":
+        return False
     if not WEBHOOK_PATH.fullmatch(path):
         return False
     event_id = str(event.id)
@@ -39,7 +43,7 @@ def send_event(
             separators=(",", ":"),
             sort_keys=True,
         ).encode()
-        timeout = 30.0 if path == PATHS["calendar"] else HTTP_TIMEOUT
+        timeout = 30.0 if path in {PATHS["calendar"], PATHS["daily-report"]} else HTTP_TIMEOUT
         deadline = monotonic() + timeout
         with httpx.stream(
             "POST",
@@ -98,6 +102,34 @@ def deliver_next(session: Session, settings: Settings, now: datetime) -> bool:
     event, path = delivery
     event.attempts = min(event.attempts + 1, len(RETRY_DELAYS) + 1)
     outcome = send_event(settings, path, event, now)
+    if event.event_type == "report.approved":
+        from app.models.report_approvals import ReportDelivery
+
+        report_delivery = session.scalar(
+            select(ReportDelivery)
+            .where(
+                ReportDelivery.integration_event_id == event.id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if report_delivery is not None and report_delivery.status == "sent":
+            # An authenticated receipt may commit even when the HTTP ACK is lost.
+            outcome = True
+        elif outcome is not True and report_delivery is not None:
+            if report_delivery.status in {"sending", "uncertain", "failed"}:
+                if report_delivery.status == "sending":
+                    report_delivery.status = "uncertain"
+                    report_delivery.last_error_code = "REPORT_TELEGRAM_UNCERTAIN"
+                event.failed_at = now
+                session.commit()
+                return True
+            if event.attempts >= len(RETRY_DELAYS) + 1:
+                report_delivery.status = "failed"
+                report_delivery.last_error_code = "REPORT_WEBHOOK_FAILED"
+                event.failed_at = now
+                session.commit()
+                return True
     if outcome is True:
         event.delivered_at = now
     else:

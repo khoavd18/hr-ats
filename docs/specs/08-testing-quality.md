@@ -1,5 +1,31 @@
 # 08 · Kiểm thử và Definition of Done
 
+T45 dùng dữ liệu tổng hợp/CV giả theo [spec 11](11-ai-report-approval.md):
+
+- Tại `src/backend/`: `uv run pytest tests/unit/test_report_narrative.py
+  tests/api/test_report_approvals.py tests/api/test_report_delivery.py
+  tests/api/test_scheduled_reports.py tests/api/test_permission_matrix.py
+  tests/api/test_database.py`. PostgreSQL thật kiểm migration 0017/schema,
+  quyền mười route mới × chín principal, snapshot không PII, revision/CAS,
+  provider ngoài transaction, không gửi trước duyệt và replay/retry an toàn.
+  Kiểm thêm khoảng trống commit/publish: duyệt lặp và Beat phục hồi tối đa 10
+  báo cáo đã duyệt mỗi lượt, actual SMTP vẫn chỉ gửi một bản.
+- Tại root: `node --test automation/n8n/tests/report.test.cjs`; kiểm W4 ký HMAC,
+  claim/receipt, nội dung đã duyệt, lỗi/timeout/replay với transport giả.
+- Frontend giữ lệnh chuẩn Vitest/lint/typecheck/build; Playwright thêm
+  `e2e/report-approval.spec.ts`, dùng API fixture/receiver loopback của
+  `tests.ranking_browser_server`. Kiểm xem/sửa/xem trước/duyệt, bản bất biến,
+  gửi lỗi và thử lại. Dùng `LLM_PROVIDER=fake`, SMTP bộ nhớ hoặc Mailpit và
+  Telegram giả; không đổi credential live hay gọi mạng ngoài trong test.
+
+Fixture HTTP dùng cổng cao 49152–65535 trên 127.0.0.1: Windows có thể cấp cổng
+2049 khi bind port 0 nhưng Node fetch chặn cổng này. Calendar E2E giữ từng poll
+25 giây, budget toàn hành trình 120 giây. Auth E2E đợi trang chuyển hướng tải
+xong trước khi xóa access cookie để giả lập hết phiên, tránh hủy refresh giữa
+chừng; test quản lý người dùng đi qua phân trang khi dữ liệu vượt 20 tài khoản.
+- Kết quả FakeLLM chỉ xác minh hợp đồng/guard và workflow; không suy ra chất
+  lượng LLM thật, thông báo đã tới người thật hoặc khả năng chịu tải production.
+
 T41/T44 bổ sung các kiểm tra dùng CV giả theo [spec 10](10-cv-review-calendar.md):
 
 - Backend: `uv run pytest tests/api/test_cv_review.py tests/api/test_google_calendar.py

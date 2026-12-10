@@ -9,7 +9,7 @@ const routes = {
     "interview.cancelled",
   ],
   "/webhook/hr-ats/overdue": ["task.overdue"],
-  "/webhook/hr-ats/daily-report": ["report.daily_ready"],
+  "/webhook/hr-ats/daily-report": ["report.approved"],
   "/webhook/hr-ats/calendar": ["interview.calendar_changed"],
 };
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -37,24 +37,6 @@ function renderMessage(event, origin) {
   }
   if (type === "task.overdue" && Number.isSafeInteger(data.overdue_count) && data.overdue_count > 0) {
     return `Bạn có ${data.overdue_count} việc quá hạn.`;
-  }
-  if (type === "report.daily_ready") {
-    const { report_date: day, new_cvs: cvs, interviews, placements } = data;
-    if (
-      typeof day !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-      ![cvs, interviews, placements].every((count) => Number.isSafeInteger(count) && count >= 0)
-    ) {
-      return null;
-    }
-    const link = new URL("/reports", origin).href;
-    return [
-      `Báo cáo tuyển dụng ${day.split("-").reverse().join("/")} (số liệu tham khảo)`,
-      `CV mới: ${cvs}`,
-      `Lịch phỏng vấn: ${interviews}`,
-      `Nhận việc: ${placements}`,
-      link,
-    ].join("\n");
   }
   if (typeof data.application_id !== "string" || !idPattern.test(data.application_id)) {
     return null;
@@ -113,17 +95,19 @@ function authorizeRequest(headers, raw, path, secret, origin, now) {
   ) {
     return null;
   }
-  if (path === "/webhook/hr-ats/calendar") {
+  if (path === "/webhook/hr-ats/calendar" || path === "/webhook/hr-ats/daily-report") {
     if (event.event_type === testEvent && Object.keys(event.data).length === 0) {
       return { event_id: event.event_id, event_type: testEvent };
     }
-    const { interview_id: interview, revision } = event.data;
+    const reference = path.endsWith("calendar") ? "interview_id" : "report_id";
+    const id = event.data[reference], revision = event.data.revision;
     if (
-      Object.keys(event.data).sort().join(",") !== "interview_id,revision" ||
-      typeof interview !== "string" || !idPattern.test(interview) ||
+      Object.keys(event.data).sort().join(",") !== `${reference},revision` ||
+      typeof id !== "string" || !idPattern.test(id) ||
       !Number.isSafeInteger(revision) || revision < 1
     ) return null;
-    return { event_id: event.event_id, event_type: event.event_type, interview_id: interview };
+    return { event_id: event.event_id, event_type: event.event_type, [reference]: id,
+      ...(reference === "report_id" ? { revision } : {}) };
   }
   const message = renderMessage(event, origin);
   return message ? { event_id: event.event_id, message } : null;

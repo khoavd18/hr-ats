@@ -4,7 +4,89 @@
 
 _Ảnh chụp giao diện với dữ liệu minh họa._
 
-Hệ thống tuyển dụng có AI lọc CV cho HR. Kế hoạch: `docs/product/plan.md`. Quy tắc cho AI agent: `AGENTS.md`.
+Hệ thống tuyển dụng có AI lọc CV và workflow tự động cho HR. Next.js + FastAPI +
+PostgreSQL/pgvector + Celery/Redis; n8n tích hợp các kênh bên ngoài. AI hỗ trợ,
+HR và quản lý quyết định. Kế hoạch: [product plan](docs/product/plan.md).
+
+## Giới thiệu khi ứng tuyển
+
+Project thể hiện một workflow xuyên suốt: nhận CV → trích xuất và ẩn danh →
+gợi ý mức phù hợp với Job → HR kiểm tra → theo dõi phỏng vấn/offer → báo cáo.
+Phần báo cáo AI có quản lý xem, sửa nội dung, chọn người nhận và duyệt trước
+khi gửi email/Telegram; scheduler chỉ tạo bản nháp.
+
+| Năng lực có thể trình diễn | Bằng chứng trong project |
+|---|---|
+| API, webhook và n8n | Webhook ký HMAC, service token có scope/hạn dùng, workflow JSON và custom node trong [automation/n8n](automation/n8n/README.md). |
+| Kiểm soát con người | Hàng đợi CV cần kiểm tra; báo cáo chờ duyệt có phiên bản, xem trước và lịch sử gửi. |
+| Tích hợp lịch | Tạo/đổi/hủy lịch phỏng vấn với Google Calendar; [hướng dẫn OAuth](docs/google-calendar-live.md). |
+| Vận hành | Docker Compose, Celery/Redis, outbox, retry, audit; không tự gửi lại khi trạng thái Telegram chưa xác định. |
+| Kiểm thử | Unit/API với PostgreSQL, phân quyền, Playwright trên dữ liệu giả, Mailpit và Telegram giả. Xem [biên bản T45](docs/releases/ai-report-approval-2026-12-10.md). |
+
+**Phạm vi:** đây là project portfolio/demo trên dữ liệu giả. Chưa tuyên bố có
+người dùng doanh nghiệp, số giờ tiết kiệm hoặc chất lượng AI production.
+OAuth Google Calendar thật vẫn cần chủ tài khoản hoàn tất; không dùng kết quả
+test giả để khẳng định tích hợp thật đã hoạt động.
+
+Mô tả ngắn có thể dùng trong CV, điều chỉnh theo phần bạn trực tiếp làm:
+
+> HR-ATS — hệ thống tuyển dụng tích hợp AI và n8n. Xây dựng workflow cố định
+> từ tiếp nhận CV đến báo cáo có quản lý chỉnh sửa/duyệt trước khi gửi;
+> tích hợp API/webhook, hàng đợi nền, phân quyền và chống gửi trùng.
+> Kiểm thử bằng CV giả, PostgreSQL, Mailpit và Playwright; tài liệu hóa
+> cách triển khai, cấu hình và các giới hạn còn lại.
+
+## Demo báo cáo có duyệt (T45)
+
+Sau **Quick start**, đăng nhập bằng `dev-admin@example.invalid` hoặc
+`dev-lead@example.invalid` / `synthetic-dev-password`. Chạy worker ở terminal 3;
+để kiểm tra email cục bộ, bật `docker compose up -d mailpit`, giữ SMTP trỏ đến
+Mailpit localhost theo `.env.example`. Không nhập SMTP hay bot của tài khoản thật
+trong lượt thử đầu.
+
+Để tự tạo nháp theo lịch và phục hồi email đã duyệt còn chờ nếu tiến trình
+gửi bị ngắt, chạy thêm Beat tại `src/backend/` (cùng môi trường API/worker):
+
+```powershell
+uv run celery -A app.workers.celery_app beat -l info --schedule var/celerybeat-schedule
+```
+
+Beat tạo nháp lúc 18:00 hằng ngày/08:30 thứ Hai theo giờ Việt Nam, không duyệt
+thay quản lý. Mỗi 60 giây, nó khôi phục tối đa 10 báo cáo đã duyệt có email
+đang chờ; checkpoint của worker ngăn gửi lặp từ các lần publish trùng.
+
+1. Vào **Báo cáo → Báo cáo chờ duyệt**, chọn báo cáo ngày/tuần và kỳ muốn xem,
+   bấm **Tạo báo cáo**. Chờ AI tạo nhận xét; chưa có email/Telegram nào được gửi.
+2. Kiểm tra 7 số liệu tổng hợp, sửa **Nội dung sau khi kiểm tra** rồi bấm
+   **Lưu nội dung**. Có thể **Tạo lại nội dung AI** trước khi duyệt.
+   Nếu chờ quá lâu sau khi worker bị ngắt, dùng nút tạo lại để phục hồi nháp.
+3. Giữ email của chính tài khoản quản lý để thử trước. Telegram chỉ bật sau khi
+   cấu hình W4 theo [hướng dẫn n8n](automation/n8n/README.md); mặc định không chọn.
+4. Bấm **Xem trước để duyệt**, kiểm tra kỳ báo cáo, nội dung và đích nhận, rồi
+   **Duyệt và gửi**. Bản đã duyệt được khóa nội dung; xem trạng thái từng kênh.
+5. Mở [Mailpit](http://localhost:8025) để xem email giả. Lỗi xác định chưa gửi
+   có thể thử lại; trạng thái không xác định cần đối chiếu trên kênh trước.
+
+AI chỉ nhận 7 số đếm; số liệu hiển thị do backend dựng. Định nghĩa KPI hiện
+còn **nháp**, không dùng để kết luận hiệu suất nhân viên. Trình soạn nội dung
+không phải bộ nhận diện dữ liệu cá nhân hoàn chỉnh: quản lý phải kiểm tra
+không đưa thông tin CV hoặc liên hệ vào nhận xét.
+
+Để chạy hành trình tự động với email/Telegram giả và DB tạm, dùng fixture
+`tests.ranking_browser_server` theo phần E2E bên dưới rồi chạy tại frontend:
+
+```powershell
+npx playwright test report-approval.spec.ts --workers=1
+```
+
+Fixture chạy production node gửi báo cáo qua ATS claim/receipt, nhưng điểm gửi
+Telegram là máy chủ loopback giả; test không gọi Telegram, Google hay LLM thật.
+Hợp đồng API và cơ chế phục hồi: [spec T45](docs/specs/11-ai-report-approval.md).
+
+![Báo cáo đã được quản lý sửa, duyệt và gửi đến email/Telegram giả](docs/assets/hr-ats-report-approval-demo.png)
+
+_Ảnh kiểm thử tự động với dữ liệu giả; trạng thái gửi sử dụng Mailpit và
+Telegram loopback, không phải kênh doanh nghiệp thật._
 
 ## Cấu trúc dự án
 
