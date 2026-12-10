@@ -1,6 +1,7 @@
 """Three independent parse calls, with the bounded retries owned by the adapter."""
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel
@@ -32,6 +33,7 @@ def parse_cv(text: str, *, client: LLMClient | None = None, version: int = 1) ->
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="cv-parse") as pool:
         futures: list[Future[BaseModel]] = [
             pool.submit(
+                copy_context().run,
                 client.complete_json,
                 system=prompt.system,
                 user=prompt.user,

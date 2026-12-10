@@ -10,6 +10,7 @@ from app.models.integrations import (
     WebhookEndpoint,
 )
 from app.models.jobs import HiringUnit, Job, JobMember
+from app.models.operations import LlmUsageEvent
 from app.models.privacy import DataRequest, ErasedContact
 from app.models.recruitment import Interview, Offer, Placement
 from app.models.report_approvals import ReportDelivery, ReportDraft
@@ -35,6 +36,7 @@ __all__ = [
     "Interview",
     "Job",
     "JobMember",
+    "LlmUsageEvent",
     "Offer",
     "OverdueWebhookEvent",
     "PasswordResetToken",

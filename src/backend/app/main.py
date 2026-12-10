@@ -11,6 +11,7 @@ from app.api import (
     integration_settings,
     integrations,
     jobs,
+    operations,
     privacy,
     recruitment,
     report_approvals,
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         privacy.router,
         integrations.router,
         integration_settings.router,
+        operations.router,
     ):
         application.include_router(router, prefix="/api/v1")
     return application

@@ -307,8 +307,10 @@ def retry(session: Session, actor: User, report_id: UUID, delivery_id: UUID) -> 
 
 def generate_draft(report_id: UUID) -> bool:
     """Release the DB transaction before the provider and apply only the claimed revision."""
+    from hr_ats_ai.llm import LLMUsageRecord, capture_llm_usage
     from hr_ats_ai.report_narrative import generate_report_narrative
 
+    from app.services.operations import record_llm_usage
     from app.workers.tasks import worker_session
 
     with worker_session() as session:
@@ -322,9 +324,14 @@ def generate_draft(report_id: UUID) -> bool:
     if claimed is None:
         return False
     revision, snapshot = claimed
+    usage_records: list[LLMUsageRecord] = []
     try:
         safe_snapshot = ReportSnapshot.model_validate(snapshot).model_dump()
-        result = generate_report_narrative(safe_snapshot)
+        with capture_llm_usage() as captured:
+            try:
+                result = generate_report_narrative(safe_snapshot)
+            finally:
+                usage_records.extend(captured)
         values = {
             "status": "ready",
             "text": result.text,
@@ -346,6 +353,8 @@ def generate_draft(report_id: UUID) -> bool:
             .values(**values)
             .returning(ReportDraft.id)
         ).scalar_one_or_none()
+        if usage_records:
+            record_llm_usage(session, usage_records, task="report_narrative")
         if changed:
             record_audit(
                 session,

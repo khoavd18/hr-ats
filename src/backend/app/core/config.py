@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     s3_secret_key: SecretStr = SecretStr("")
     llm_provider: Literal["fake", "anthropic", "openai", "ollama"] = "fake"
     llm_model: str = ""
+    llm_input_cost_per_1m_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    llm_output_cost_per_1m_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     score_must_weight: float = Field(default=0.75, ge=0, le=1, allow_inf_nan=False)
     score_partial_value: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     score_high_threshold: int = Field(default=75, ge=0, le=100)

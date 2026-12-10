@@ -4,8 +4,12 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar, runtime_checkable
 from urllib.parse import urlsplit
@@ -57,6 +61,43 @@ class LLMClient(Protocol):
 
 
 @dataclass(frozen=True)
+class LLMUsageRecord:
+    """Metadata-only telemetry for a single provider attempt; zero prompt or CV data."""
+
+    provider: str
+    model: str
+    outcome: str
+    duration_ms: float
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class _UsageCollector:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.records: list[LLMUsageRecord] = []
+
+    def add(self, record: LLMUsageRecord) -> None:
+        with self._lock:
+            self.records.append(record)
+
+
+_active_usage_collector: ContextVar[_UsageCollector | None] = ContextVar(
+    "hr_ats_llm_usage_collector", default=None
+)
+
+
+@contextmanager
+def capture_llm_usage() -> Iterator[list[LLMUsageRecord]]:
+    collector = _UsageCollector()
+    token = _active_usage_collector.set(collector)
+    try:
+        yield collector.records
+    finally:
+        _active_usage_collector.reset(token)
+
+
+@dataclass(frozen=True)
 class _Completion:
     data: Any = field(repr=False)
     input_tokens: int | None = None
@@ -78,14 +119,29 @@ class _BaseLLM:
         completion: _Completion | None = None,
         **metadata: int,
     ) -> None:
+        duration_ms = round((time.perf_counter() - start) * 1000, 3)
+        input_tokens = completion.input_tokens if completion else None
+        output_tokens = completion.output_tokens if completion else None
+        collector = _active_usage_collector.get()
+        if collector is not None:
+            collector.add(
+                LLMUsageRecord(
+                    provider=self.provider,
+                    model=self.model,
+                    outcome=outcome,
+                    duration_ms=duration_ms,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                )
+            )
         logger.info(
             "LLM request",
             extra={
                 "provider": self.provider,
                 "model": self.model,
-                "input_tokens": completion.input_tokens if completion else None,
-                "output_tokens": completion.output_tokens if completion else None,
-                "duration_ms": round((time.perf_counter() - start) * 1000, 3),
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "duration_ms": duration_ms,
                 "outcome": outcome,
                 **metadata,
             },
