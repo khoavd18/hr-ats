@@ -1,15 +1,16 @@
 import json
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from threading import Thread
 from uuid import uuid4
 
 from app.services.integration_events import verify_webhook_signature
+from tests.local_http_server import local_http_server
 
 
 @contextmanager
-def fake_integration_receiver(calendar=None):
+def fake_integration_receiver(calendar=None, report=None):
     secret = uuid4().hex + uuid4().hex
 
     class Receiver(BaseHTTPRequestHandler):
@@ -30,15 +31,12 @@ def fake_integration_receiver(calendar=None):
                 return
             event = json.loads(body)
             try:
-                received = (
-                    calendar.deliver(event)
-                    if (
-                        calendar is not None
-                        and self.path == "/webhook/hr-ats/calendar"
-                        and event["event_type"] != "integration.test"
-                    )
-                    else {"received": True, "event_id": event["event_id"]}
-                )
+                received = {"received": True, "event_id": event["event_id"]}
+                if event["event_type"] != "integration.test":
+                    if calendar is not None and self.path == "/webhook/hr-ats/calendar":
+                        received = calendar.deliver(event)
+                    elif report is not None and self.path == "/webhook/hr-ats/daily-report":
+                        received = report.deliver(event)
             except (RuntimeError, TimeoutError):
                 self.send_error(503)
                 return
@@ -52,7 +50,7 @@ def fake_integration_receiver(calendar=None):
         def log_message(self, *args):
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as server:
+    with local_http_server(Receiver) as server:
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:

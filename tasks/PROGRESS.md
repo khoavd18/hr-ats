@@ -46,9 +46,40 @@
 | T42 | todo | 2026-11-25 | Tuỳ chọn, cần pháp chế và duyệt riêng. |
 | T43 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
 | T44 | review | 2026-12-06 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Chờ review/merge. |
+| T45 | review | 2026-12-10 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration mới 0017, giữ KPI draft. Kiểm chứng cuối: 98 backend, 201 Vitest, 20 E2E, 18 Node, 11 n8n smoke đạt; Ruff/mypy/lint/typecheck/build đạt. Full backend ban đầu có 1 CLI timeout đã qua ở lượt 98 ca; 12 OCR skip. Chờ review/merge. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T45 · 2026-12-10 · review
+
+- VERIFIED: người dùng duyệt T45. Lịch 18:00 hằng ngày/08:30 thứ Hai chỉ tạo
+  nháp; một snapshot cho mỗi loại/kỳ. AI nhận đúng bảy tổng số nguyên, dùng
+  nhận xét trung tính được kiểm với snapshot; không có tên, CV, liên hệ hoặc
+  định nghĩa KPI mới. Quản lý kiểm tra, sửa nhận xét, chọn đích và xác nhận gửi.
+- VERIFIED: tám API quản lý và hai API dịch vụ, kiểm revision, bản đã duyệt
+  bất biến, approve lặp cùng đích không tạo lượt gửi mới. Email kiểm lại quyền;
+  W4 dùng `report.approved`, scope `reports:deliver`, claim trước Telegram và
+  receipt sau gửi. Trạng thái không chắc chắn cần kiểm tra, không tự gửi lại.
+  Migration `0017_report_approvals` nối sau 0016; không sửa migration lịch sử.
+- VERIFIED: email queued được phục hồi khi duyệt lặp hoặc Beat mỗi 60 giây,
+  tối đa 10 báo cáo đã duyệt mỗi lượt; worker giữ checkpoint chống gửi lặp.
+  Rà soát độc lập sửa race receipt/timeout, lock Event → Delivery khi retry
+  và khoảng trống commit/publish. Không tự retry trạng thái uncertain.
+- VERIFIED: bộ backend nền 2.567 pass/1 CLI timeout/12 OCR skip. Nhóm cuối
+  gồm 98 ca báo cáo/delivery/scheduler/Celery đều đạt, gồm CLI đó và các ca
+  race/phục hồi mới; không sửa timeout CLI hoặc assertion. Trước đó 7 kiểm tra
+  DB/schema và 92 ca quyền/inventory đạt. Không chạy lại toàn bộ suite sau
+  các sửa cuối; xem phạm vi cụ thể trong biên bản bàn giao.
+- VERIFIED: 201 Vitest, 20/20 Playwright không retry, 18 Node và 11 ca thực thi
+  W4 trên n8n cô lập với ATS/Telegram giả đạt. Ruff/format 260 file, mypy
+  129 source files và frontend lint/typecheck/build đạt. README có mô tả CV,
+  kịch bản demo và ảnh thật từ kiểm thử. Các fixture HTTP dùng cổng cao an toàn
+  với Node fetch; đã sửa giả định phân trang và đồng bộ/budget của test cũ.
+- NOT TESTED: provider LLM/SMTP/Telegram/Google thật, tải production, triển khai
+  doanh nghiệp và CI/review độc lập trên remote. Giữ trạng thái `review` đến
+  khi duyệt/merge. [Biên bản và giới hạn](../docs/releases/ai-report-approval-2026-12-10.md)
+  · [Hợp đồng](../docs/specs/11-ai-report-approval.md).
 
 ## T41/T44 · 2026-12-06 · review
 

@@ -47,6 +47,8 @@ test("HR reviews an email identity claim and corrects sensitive synthetic CV tex
 test("Google Calendar workflow creates once, updates, retries and cancels through authenticated APIs", async ({
   page,
 }, info) => {
+  // Give the journey room for its existing independent 25-second delivery checks.
+  test.setTimeout(120000);
   const fixtures = await (
     await page.request.get("http://localhost:8000/__e2e__/upgrade-info")
   ).json();

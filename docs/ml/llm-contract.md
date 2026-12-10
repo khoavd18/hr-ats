@@ -6,7 +6,7 @@ Mọi giá trị UNKNOWN phải được người phụ trách chốt; không t�
 |---|---|
 | Nhà cung cấp LLM được duyệt | UNKNOWN (ứng viên: Anthropic Claude, OpenAI) |
 | Model id cố định | UNKNOWN |
-| Dữ liệu được gửi cho LLM | Text CV đã che tên, ảnh, giới tính, tuổi, địa chỉ; JD của Job |
+| Dữ liệu được gửi cho LLM | Text CV đã che tên, ảnh, giới tính, tuổi, địa chỉ; JD của Job; riêng báo cáo T45 chỉ bảy tổng số theo spec 11 |
 | Dữ liệu không được gửi | Ảnh chân dung, CCCD/hộ chiếu, số tài khoản, thông tin sức khoẻ |
 | Model embedding | UNKNOWN (cần hỗ trợ tiếng Việt + tiếng Anh) |
 | Phiên bản prompt | Lưu trong `src/ai/hr_ats_ai/prompt_templates/`, mỗi lần đổi tăng version |
@@ -29,6 +29,18 @@ phê duyệt như bảng trên. Không đổi nội dung prompt hoặc phiên b�
 ## Các tác vụ LLM
 1. **Parse CV** → JSON theo schema cố định (thông tin liên hệ, học vấn, kinh nghiệm, kỹ năng, ngôn ngữ, số năm KN). Tách thành nhiều prompt nhỏ theo nhóm thông tin.
 2. **Chấm điểm CV theo Job** → mức Cao / Trung bình / Thấp + điểm 0–100, đạt/không từng tiêu chí bắt buộc, 2–3 lý do, cờ cảnh báo.
+3. **Nhận xét báo cáo (T45)** → chọn/sắp xếp câu trung tính từ tập cố định,
+   kiểm khớp các tổng số `new_cvs`, `screened`, `submitted`, `interviews`,
+   `offers`, `placements`, `overdue_jobs`. Chỉ nhận số nguyên không âm; không
+   nhận tên, Job, CV, liên hệ hoặc nhận xét tự do của HR làm đầu vào AI. Kết quả
+   lưu model/prompt version và bản gốc; KPI vẫn `definition_status: draft`.
+
+VERIFIED: prompt `report_narrative/v1`, schema đầu ra và grounding được kiểm
+bằng `tests/unit/test_report_narrative.py`. AI không tạo số mới hoặc ngưỡng
+hiệu suất. HR có thể sửa nhận xét tối đa 2000 ký tự qua guard quy tắc, sau đó
+xem trước và bấm duyệt đúng revision mới gửi. Guard không chứng minh loại mọi
+PII trong văn bản tùy ý. Không tự gửi báo cáo từ output AI. Provider thật và
+chính sách dữ liệu tiếp tục cần được duyệt như bảng trên; test dùng FakeLLM.
 
 ## Bộ đánh giá
 - 100–200 CV cũ đã ẩn danh, có kết quả tuyển dụng thật và đánh giá của recruiter.

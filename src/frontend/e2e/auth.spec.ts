@@ -46,14 +46,44 @@ test("admin signs in, navigates, creates a user, changes role and locks access",
     await expect(page).toHaveURL(path);
     await expect(link).toHaveAttribute("aria-current", "page");
   }
+  await expect(page.getByRole("table")).toBeVisible();
   await page.getByRole("button", { name: t("users.create"), exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(t("users.fullName")).fill("Tài khoản giả mới");
   await dialog.getByLabel(t("auth.email"), { exact: true }).fill("browser-created@example.invalid");
   await dialog.getByLabel(t("auth.password"), { exact: true }).fill("synthetic-browser-password");
+  const refreshedUsers = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v1/users" &&
+      response.request().method() === "GET" &&
+      new URL(response.url()).searchParams.get("page") === "1",
+  );
   await dialog.getByRole("button", { name: t("users.create"), exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const row = page.getByRole("row").filter({ hasText: "browser-created@example.invalid" });
+  const firstPageResponse = await refreshedUsers;
+  expect(firstPageResponse.status()).toBe(200);
+  let users: { items: { email: string }[]; total: number } = await firstPageResponse.json();
+  const pages = Math.ceil(users.total / 20);
+  for (
+    let nextPage = 2;
+    nextPage <= pages &&
+    !users.items.some((user) => user.email === "browser-created@example.invalid");
+    nextPage++
+  ) {
+    const next = page.getByRole("button", { name: t("users.next"), exact: true });
+    await expect(next).toBeEnabled();
+    const pageResponse = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/v1/users" &&
+        response.request().method() === "GET" &&
+        new URL(response.url()).searchParams.get("page") === String(nextPage),
+    );
+    await next.click();
+    const response = await pageResponse;
+    expect(response.status()).toBe(200);
+    users = await response.json();
+  }
   await expect(row).toContainText(t("users.active"));
   await row.getByRole("combobox").selectOption("lead");
   await page
@@ -94,8 +124,15 @@ test("recruiter cannot access settings, refreshes expired access, and logs out",
   await login(page, "browser-recruiter@example.invalid");
   await expect(page.getByRole("link", { name: t("nav.settings"), exact: true })).toHaveCount(0);
   expect((await context.request.get("http://localhost:8000/api/v1/users")).status()).toBe(403);
+  const redirectedOverview = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v1/overview" &&
+      response.request().method() === "GET",
+  );
   await page.goto("/settings");
   await expect(page).toHaveURL("/");
+  expect((await redirectedOverview).status()).toBe(200);
+  await expect(page.getByRole("heading", { name: t("nav.overview"), exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: t("users.title") })).toHaveCount(0);
   await context.clearCookies({ name: "access_token" });
   await page.goto("/jobs");

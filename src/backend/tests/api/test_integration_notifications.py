@@ -122,18 +122,24 @@ def test_overdue_signed_alert_cannot_duplicate_legacy_or_cross_midnight(db_sessi
     assert not deliver_next(db_session, configured(), event.expires_at)
 
 
-def test_daily_report_emits_one_aggregate_snapshot_for_vietnam_date(db_session, account):
+def test_scheduled_report_requires_manager_approval_before_any_broadcast(db_session, account):
+    from app.models import EmailMessage
+    from app.models.report_approvals import ReportDraft
+
     enable(db_session, "daily-report")
     now = datetime(2026, 11, 24, 22, 0, tzinfo=UTC)
     mail = queue_reports(db_session, "daily", now, configured())
     assert len(mail) == 1
     assert queue_reports(db_session, "daily", now + timedelta(minutes=5), configured()) == mail
     queue_reports(db_session, "weekly", now, configured())
-    event = db_session.scalars(select(IntegrationEvent)).one()
-    assert event.event_type == "report.daily_ready"
-    assert event.payload == {
-        "report_date": "2026-11-25",
-        "new_cvs": 0,
-        "interviews": 0,
-        "placements": 0,
-    }
+    draft = db_session.get_one(ReportDraft, mail[0])
+    assert draft.from_date.isoformat() == "2026-11-25"
+    assert draft.status == "pending" and draft.approved_at is None
+    assert (
+        draft.snapshot["new_cvs"]
+        == draft.snapshot["interviews"]
+        == draft.snapshot["placements"]
+        == 0
+    )
+    assert db_session.scalar(select(IntegrationEvent)) is None
+    assert db_session.scalar(select(EmailMessage)) is None

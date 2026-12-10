@@ -5,7 +5,7 @@ Run with ``uv run python -m tests.ranking_browser_server``. Creating
 """
 
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -25,6 +25,7 @@ from app.core.config import BACKEND_ROOT, BACKEND_VAR_DIR, Settings, get_setting
 from app.core.db import build_engine, get_engine
 from tests.calendar_browser_receiver import FakeCalendar
 from tests.integration_browser_receiver import fake_integration_receiver
+from tests.report_browser_receiver import FakeReport
 
 
 def seed_bank(session: Session, directory: str) -> None:
@@ -100,7 +101,11 @@ def main() -> None:
     url = url.set(host="127.0.0.1", database=name)
     with (
         FakeCalendar() as calendar,
-        fake_integration_receiver(calendar=calendar) as (integration_origin, integration_secret),
+        FakeReport() as report,
+        fake_integration_receiver(calendar=calendar, report=report) as (
+            integration_origin,
+            integration_secret,
+        ),
         TemporaryDirectory(prefix="hr_ats_t14_", dir=BACKEND_VAR_DIR) as directory,
         psycopg.connect(
             **url.set(database="postgres").translate_connect_args(
@@ -156,6 +161,7 @@ def main() -> None:
                     ("t33", UserRole.admin),
                     ("t33-outsider", UserRole.recruiter),
                     ("t38", UserRole.admin),
+                    ("report-approval", UserRole.admin),
                 ):
                     session.add(
                         User(
@@ -173,6 +179,22 @@ def main() -> None:
                 from tests.upgrade_browser_data import seed_upgrade
 
                 upgrade_info = seed_upgrade(session, directory, calendar)
+                from sqlalchemy import select
+
+                from app.models.integrations import WebhookEndpoint
+                from app.services.integration_events import PATHS
+                from app.services.integration_tokens import issue_token
+
+                sponsor = session.scalar(
+                    select(User).where(User.email == "browser-report-approval@example.invalid")
+                )
+                assert sponsor is not None
+                _, report_token = issue_token(
+                    session, sponsor.id, ["reports:deliver"], datetime.now(UTC) + timedelta(days=1)
+                )
+                report.configure(report_token)
+                session.add(WebhookEndpoint(id=uuid4(), path=PATHS["daily-report"], enabled=True))
+                session.commit()
             app = create_app()
 
             @app.post("/__e2e__/follow-up", status_code=204, include_in_schema=False)
@@ -195,6 +217,28 @@ def main() -> None:
                     raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
                 return calendar.snapshot(interview_id)
 
+            @app.get("/__e2e__/report-deliveries", include_in_schema=False)
+            def report_fixture(actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                return report.snapshot()
+
+            from app.schemas.users import InputModel
+
+            class ReportFailure(InputModel):
+                fail: bool
+
+            @app.post("/__e2e__/report-failure", status_code=204, include_in_schema=False)
+            def report_failure(body: ReportFailure, actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                with report.lock:
+                    report.fail_next = body.fail
+
             def deliver_calendar_events():
                 from app.workers.integration_webhooks import deliver_next
 
@@ -207,12 +251,19 @@ def main() -> None:
             delivery.start()
 
             server = uvicorn.Server(
-                uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False)
+                uvicorn.Config(
+                    app,
+                    host="127.0.0.1",
+                    port=8000,
+                    access_log=False,
+                    timeout_graceful_shutdown=10,
+                )
             )
 
             def watch_stop() -> None:
                 while not done.wait(0.2):
                     if stop_file.exists():
+                        done.set()
                         server.should_exit = True
                         return
 

@@ -1,6 +1,6 @@
 {
   "id": "HrAtsDailyReport01",
-  "name": "HR ATS - Báo cáo tuyển dụng ngày",
+  "name": "HR ATS - Gửi báo cáo đã duyệt",
   "active": false,
   "nodes": [
     {
@@ -18,9 +18,9 @@
         0,
         0
       ],
-      "id": "f238318a-2c6e-4e28-92df-000000000042",
+      "id": "bfa0b9ee-88d5-502d-a817-a2c7f82b0bdf",
       "name": "Webhook",
-      "webhookId": "f238318a-2c6e-4e28-92df-000000000041"
+      "webhookId": "2be3433f-f301-555d-b51d-2b24c33f8d53"
     },
     {
       "parameters": {
@@ -32,8 +32,38 @@
         220,
         0
       ],
-      "id": "f238318a-2c6e-4e28-92df-000000000043",
+      "id": "532601ef-b986-5549-9091-2edec8295e1a",
       "name": "Verify HR ATS Event"
+    },
+    {
+      "parameters": {
+        "chatId": "REPLACE_WITH_CHAT_ID"
+      },
+      "type": "CUSTOM.hrAtsApprovedReport",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "id": "a2316a52-76fe-5f8b-b43c-4ba787aba2ec",
+      "name": "Send Approved HR ATS Report"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { received: true, event_id: $('Verify HR ATS Event').first().json.event_id } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        660,
+        0
+      ],
+      "id": "af9461f6-fbc7-5f65-8c31-6f081a8a53d8",
+      "name": "Acknowledge"
     },
     {
       "parameters": {
@@ -49,148 +79,8 @@
         440,
         220
       ],
-      "id": "f238318a-2c6e-4e28-92df-000000000044",
+      "id": "2b034eff-c2ce-55db-8181-c8ab1d27d180",
       "name": "Reject invalid event"
-    },
-    {
-      "parameters": {
-        "resource": "row",
-        "operation": "get",
-        "dataTableId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "REPLACE_WITH_DATA_TABLE_ID"
-        },
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "event_id",
-              "condition": "eq",
-              "keyValue": "={{ $(\"Verify HR ATS Event\").first().json.event_id }}"
-            }
-          ]
-        },
-        "returnAll": false,
-        "limit": 1
-      },
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        440,
-        0
-      ],
-      "id": "f238318a-2c6e-4e28-92df-000000000045",
-      "name": "Find sent event",
-      "alwaysOutputData": true
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "f238318a-2c6e-4e28-92df-000000000046",
-              "leftValue": "={{ $json.event_id === $(\"Verify HR ATS Event\").first().json.event_id }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        660,
-        0
-      ],
-      "id": "f238318a-2c6e-4e28-92df-000000000047",
-      "name": "Already sent?"
-    },
-    {
-      "parameters": {
-        "resource": "message",
-        "operation": "sendMessage",
-        "chatId": "REPLACE_WITH_TELEGRAM_CHAT_ID",
-        "text": "={{ $(\"Verify HR ATS Event\").first().json.message }}",
-        "additionalFields": {
-          "appendAttribution": false,
-          "disable_web_page_preview": true
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        880,
-        160
-      ],
-      "id": "f238318a-2c6e-4e28-92df-000000000048",
-      "name": "Send Telegram"
-    },
-    {
-      "parameters": {
-        "resource": "row",
-        "operation": "insert",
-        "dataTableId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "REPLACE_WITH_DATA_TABLE_ID"
-        },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "event_id": "={{ $(\"Verify HR ATS Event\").first().json.event_id }}"
-          },
-          "matchingColumns": [],
-          "schema": [
-            {
-              "id": "event_id",
-              "displayName": "event_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            }
-          ],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": false
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        1100,
-        160
-      ],
-      "id": "f238318a-2c6e-4e28-92df-000000000049",
-      "name": "Record sent event"
-    },
-    {
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ { received: true, event_id: $(\"Verify HR ATS Event\").first().json.event_id } }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
-      "position": [
-        1320,
-        0
-      ],
-      "id": "f238318a-2c6e-4e28-92df-000000000050",
-      "name": "Acknowledge event"
     }
   ],
   "connections": {
@@ -209,7 +99,7 @@
       "main": [
         [
           {
-            "node": "Find sent event",
+            "node": "Send Approved HR ATS Report",
             "type": "main",
             "index": 0
           }
@@ -223,51 +113,11 @@
         ]
       ]
     },
-    "Find sent event": {
+    "Send Approved HR ATS Report": {
       "main": [
         [
           {
-            "node": "Already sent?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Already sent?": {
-      "main": [
-        [
-          {
-            "node": "Acknowledge event",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Send Telegram",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Send Telegram": {
-      "main": [
-        [
-          {
-            "node": "Record sent event",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Record sent event": {
-      "main": [
-        [
-          {
-            "node": "Acknowledge event",
+            "node": "Acknowledge",
             "type": "main",
             "index": 0
           }
@@ -277,7 +127,6 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "executionTimeout": 30,
     "saveDataErrorExecution": "none",
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false,

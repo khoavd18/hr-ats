@@ -33,7 +33,12 @@ def create_celery_app(settings: Settings) -> Celery:
         task_routes={
             **{
                 name: {"queue": "ai"}
-                for name in ("process_cv_file", "score_application", "rescore_job")
+                for name in (
+                    "process_cv_file",
+                    "score_application",
+                    "rescore_job",
+                    "generate_report_draft",
+                )
             },
             **{
                 name: {"queue": "email"}
@@ -88,6 +93,10 @@ def create_celery_app(settings: Settings) -> Celery:
             "daily-report": {
                 "task": "generate_daily_report",
                 "schedule": crontab(hour=18, minute=0),
+            },
+            "recover-report-deliveries": {
+                "task": "recover_report_deliveries",
+                "schedule": 60.0,
             },
             **(
                 {
