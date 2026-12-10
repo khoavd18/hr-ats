@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { InterviewCalendar } from "@/components/interview-calendar";
+import { InterviewScorecard } from "@/components/interview-scorecard";
 import { Input } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
 import type { Interview, Offer, Placement, RecruitmentRecords } from "@/lib/recruitment-types";
@@ -232,6 +233,7 @@ function InterviewResult({
           </Button>
         </fieldset>
       </form>
+      <InterviewScorecard interviewId={row.id} round={row.round} />
     </article>
   );
 }

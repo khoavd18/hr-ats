@@ -66,6 +66,7 @@ Trạng thái task trong `PROGRESS.md`: `todo` → `review` (agent làm xong) �
 | T45 | Báo cáo AI có quản lý duyệt trước gửi | T28, T35–T40; người dùng duyệt 2026-12-10 | Báo cáo có duyệt |
 | T46 | Tài khoản đa thiết bị và đặt lại mật khẩu | T04, T23, T30 | Đợt B · Vận hành HR |
 | T47 | Giám sát vận hành và chi phí AI | T12, T30, T45 | Đợt B · Vận hành HR |
+| T48 | Phiếu chấm phỏng vấn (Scorecard) và mã lý do từ chối chuẩn | T19, T21, T26, T29 | Đợt B · Vận hành HR |
 
 **Mốc M1** là bản đầu tiên HR dùng được: tạo Job, kéo thả CV, xem xếp hạng có lý do, phản hồi AI, tìm trong kho CV, xuất Excel.
 

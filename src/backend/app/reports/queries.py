@@ -39,6 +39,8 @@ from app.schemas.reports import (
     InterviewMetric,
     MedianMetric,
     Metrics,
+    RejectionCode,
+    RejectionReasonBucket,
     ReportInput,
     ReportPeriod,
     RevenueMetric,
@@ -513,3 +515,45 @@ def complete_metrics(metrics: Metrics) -> Metrics:
     }
     metrics.activities = {kind: metrics.activities.get(kind, 0) for kind in ActivityType}
     return metrics
+
+
+REJECTION_CODES: tuple[RejectionCode, ...] = (
+    "missing_skills",
+    "missing_experience",
+    "salary_mismatch",
+    "no_response",
+    "hiring_unit_declined",
+    "other",
+)
+
+
+def rejection_reasons(
+    session: Session, start: datetime, end: datetime, filters: Filters
+) -> tuple[int, int, list[RejectionReasonBucket]]:
+    """Draft distribution of rejected applications entering rejected stage in [start, end)."""
+    base = _scope(
+        select(
+            Application.rejected_reason_code.label("code"),
+            func.count(Application.id).label("count"),
+        ).select_from(Application),
+        Application.owner_id,
+        Application.job_id,
+        filters,
+    ).where(
+        Application.deleted_at.is_(None),
+        Application.stage == ApplicationStage.rejected,
+        _period(Application.stage_entered_at, start, end),
+    )
+    rows = session.execute(base.group_by(Application.rejected_reason_code)).all()
+    counts: dict[str | None, int] = {row[0]: int(row[1] or 0) for row in rows}
+    unclassified = counts.get(None, 0)
+    total = sum(counts.values())
+    items = [
+        RejectionReasonBucket(
+            code=code,
+            count=counts.get(code, 0),
+            share=round(counts.get(code, 0) / total, 4) if total > 0 else None,
+        )
+        for code in REJECTION_CODES
+    ]
+    return total, unclassified, items

@@ -49,9 +49,37 @@
 | T45 | review | 2026-12-10 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration mới 0017, giữ KPI draft. Kiểm chứng cuối: 98 backend, 201 Vitest, 20 E2E, 18 Node, 11 n8n smoke đạt; Ruff/mypy/lint/typecheck/build đạt. Full backend ban đầu có 1 CLI timeout đã qua ở lượt 98 ca; 12 OCR skip. Chờ review/merge. |
 | T46 | review | 2026-12-10 | VERIFIED: tài khoản đa thiết bị (`user_sessions`, tối đa 10 phiên), xoay/chống phát lại refresh token, quên/đặt lại mật khẩu qua email (HMAC 30 phút, chống dò email, rate limit), admin đặt lại mật khẩu có audit và trang `/account`, `/forgot-password`, `/reset-password`. Migration `0018_sessions_password_reset`, 968 ca auth + ma trận phân quyền, 74 ca DB/auth/users/hardening/config, 207 Vitest, Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
 | T47 | review | 2026-12-10 | VERIFIED: bảng metadata `llm_usage_events` (migration `0019_llm_usage_events`), ghi nhận token/latency/outcome qua `capture_llm_usage` ở cả `parse_cv`, `score_cv`, `report_narrative`, API admin `GET /settings/operations?days=1..90` (độ sâu queue Redis có fallback an toàn, tỉ lệ lỗi CV/email/webhook, chi phí ước tính chỉ tính khi cấu hình đơn giá) và tab Giám sát hệ thống trong `/settings`. Kiểm chứng: 52 ca migration/pipeline/scoring + 13 ca operations/matrix/inventory, 20 Vitest (gồm `i18n-usage`), Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
+| T48 | review | 2026-12-10 | VERIFIED: phiếu đánh giá phỏng vấn theo từng người (`interview_scorecards`, thang 1–5, khuyến nghị 5 mức, upsert nguyên tử, xoá tự do khi purge T29), mã lý do từ chối chuẩn hoá (`applications.rejected_reason_code` backfill từ `rejected_reason`, migration `0020_scorecards_rejections`), báo cáo nháp `GET /reports/rejections` và thẻ tải lười trên hồ sơ ứng viên/báo cáo. Kiểm chứng: 7 ca migration, 117 ca scorecards/pipeline, 28 ca matrix/inventory, 23 Vitest, Ruff/mypy/lint/typecheck/build (17/17 route) đạt. Chờ review/merge. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T48 · 2026-12-10 · review
+
+- VERIFIED: migration additive `0020_scorecards_rejections` bổ sung `applications.rejected_reason_code`
+  (index, CHECK 6 mã chuẩn, backfill từ `rejected_reason` giữ tương thích ngược) và bảng
+  `interview_scorecards` (duy nhất theo `(interview_id, reviewer_id)`, điểm tổng 1–5, khuyến nghị
+  5 mức, `criteria_scores` JSONB mảng hoặc null). Upgrade/downgrade/upgrade trên DB trống và
+  `compare_metadata == []` đều đạt (`7 passed`).
+- VERIFIED: `GET /api/v1/interviews/{interview_id}/scorecards` và
+  `PUT /api/v1/interviews/{interview_id}/scorecards/me` (`Cache-Control: no-store`), upsert nguyên
+  tử bằng `on_conflict_do_update`, ghi `audit_log` chỉ chứa metadata (`interview.scorecard_saved`)
+  không chứa nhận xét tự do. Trong `purge_candidate()` (T29), `criteria_scores`, `strengths` và
+  `concerns` được xoá sạch; giữ lại số đếm/mã danh mục `rejected_reason_code`, `overall_score`,
+  `recommendation`.
+- VERIFIED: báo cáo nháp `GET /api/v1/reports/rejections` dùng lại `prepare()` và `_scope()` của
+  T26, gắn `definition_status: "draft"` và điền đủ 6 mã chuẩn.
+- VERIFIED: component tải lười tiếng Việt qua `vi.ts` gồm `InterviewScorecard` trong
+  `profile-recruitment.tsx` và `RejectionReasonsCard` trong `reports.tsx`.
+- VERIFIED: `ruff check`/`ruff format --check`, `mypy app` (136 file), `test_database.py` (7 ca),
+  `test_scorecards_and_rejections.py` + `test_pipeline.py` (117 ca), `test_permission_matrix.py`
+  lọc `scorecard or report-rejections or inventory` (28 ca), frontend `eslint`, `prettier --check`,
+  `next typegen && tsc --noEmit`, 4 tệp Vitest (23/23 ca: `reports`, `profile-recruitment`,
+  `interview-scorecard`, `i18n-usage`) và `next build` (17/17 route) đều đạt.
+- ASSUMED: giữ định nghĩa phân bố lý do từ chối ở trạng thái `draft` và chọn thang điểm 1–5 cùng
+  5 mức khuyến nghị (ghi ở `docs/specs/open-questions.md` #125).
+- NOT TESTED: chưa chạy toàn bộ suite backend ~2000+ ca và Playwright E2E riêng cho phiếu đánh giá
+  phỏng vấn / thẻ lý do từ chối.
 
 ## T47 · 2026-12-10 · review
 

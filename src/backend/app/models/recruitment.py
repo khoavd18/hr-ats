@@ -1,9 +1,19 @@
 """Human-maintained interview, offer and placement records."""
 
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -79,3 +89,34 @@ class Placement(RecordMixin, SoftDeleteMixin, Base):
     fee_amount: Mapped[int | None]
     guarantee_until: Mapped[date | None]
     status: Mapped[str] = mapped_column(String(17), server_default=text("'active'"))
+
+
+class InterviewScorecard(RecordMixin, SoftDeleteMixin, Base):
+    __tablename__ = "interview_scorecards"
+    __table_args__ = (
+        UniqueConstraint("interview_id", "reviewer_id", name="uq_scorecard_interview_reviewer"),
+        CheckConstraint(
+            "recommendation IN ('strong_yes', 'yes', 'neutral', 'no', 'strong_no')",
+            name="ck_interview_scorecards_recommendation",
+        ),
+        CheckConstraint(
+            "overall_score BETWEEN 1 AND 5",
+            name="ck_interview_scorecards_overall_score",
+        ),
+        CheckConstraint(
+            "criteria_scores IS NULL OR jsonb_typeof(criteria_scores) = 'array'",
+            name="ck_interview_scorecards_criteria",
+        ),
+    )
+
+    interview_id: Mapped[UUID] = mapped_column(
+        ForeignKey("interviews.id", ondelete="CASCADE"), index=True
+    )
+    reviewer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    recommendation: Mapped[str] = mapped_column(String(16))
+    overall_score: Mapped[int] = mapped_column(Integer)
+    criteria_scores: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+    strengths: Mapped[str | None] = mapped_column(Text)
+    concerns: Mapped[str | None] = mapped_column(Text)

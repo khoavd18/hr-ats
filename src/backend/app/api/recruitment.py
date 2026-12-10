@@ -2,10 +2,10 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 
-from app.api.dependencies import DB, CurrentUser
+from app.api.dependencies import DB, CurrentUser, client_ip
 from app.schemas.calendar import CalendarStatus
 from app.schemas.recruitment import (
     InterviewCreate,
@@ -18,8 +18,11 @@ from app.schemas.recruitment import (
     PlacementCreate,
     PlacementPatch,
     PlacementRead,
+    ScorecardList,
+    ScorecardRead,
+    ScorecardUpsert,
 )
-from app.services import calendar_sync, recruitment
+from app.services import calendar_sync, recruitment, scorecards
 
 router = APIRouter(tags=["recruitment"])
 
@@ -34,6 +37,29 @@ def calendar_status(interview_id: UUID, response: Response, session: DB, actor: 
 def calendar_retry(interview_id: UUID, response: Response, session: DB, actor: CurrentUser):
     response.headers["Cache-Control"] = "no-store"
     return calendar_sync.retry(session, actor, interview_id)
+
+
+@router.get("/interviews/{interview_id}/scorecards", response_model=ScorecardList)
+def list_interview_scorecards(
+    interview_id: UUID, response: Response, session: DB, actor: CurrentUser
+) -> ScorecardList:
+    response.headers["Cache-Control"] = "no-store"
+    return scorecards.list_scorecards(session, actor, interview_id)
+
+
+@router.put("/interviews/{interview_id}/scorecards/me", response_model=ScorecardRead)
+def upsert_interview_scorecard(
+    interview_id: UUID,
+    body: ScorecardUpsert,
+    request: Request,
+    response: Response,
+    session: DB,
+    actor: CurrentUser,
+) -> ScorecardRead:
+    response.headers["Cache-Control"] = "no-store"
+    return scorecards.upsert_my_scorecard(
+        session, actor, interview_id, body, ip_address=client_ip(request)
+    )
 
 
 @router.post(

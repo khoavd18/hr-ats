@@ -37,6 +37,13 @@ và mã lỗi, không chứa payload hoặc thông tin kết nối.
 
 `GET /settings/operations?days=30` (`days` trong 1–90): chỉ `admin` đang hoạt động, trả `Cache-Control: no-store`. Trả độ sâu 3 hàng đợi Redis (`ai`, `email`, `default`; nếu Redis lỗi trả `queues.available=false` và `null` thay vì 500), thống kê xử lý CV/email/webhook trong kỳ và tổng hợp `llm_usage_events` (số lượt, lỗi, token đầu vào/ra, thời gian trung bình, theo tác vụ/model và top 10 Job). `estimated_cost_usd` chỉ được tính khi đã cấu hình cả `LLM_INPUT_COST_PER_1M_USD` và `LLM_OUTPUT_COST_PER_1M_USD`, ngược lại trả `null`. Không chứa CV, prompt hay PII.
 
+### Contract T48 · Phiếu chấm phỏng vấn (Scorecard) & phân bố lý do từ chối
+
+- `GET /interviews/{interview_id}/scorecards`: cùng quyền Job như xem lịch phỏng vấn (`admin`/`lead`/owner/member), trả `{items, average_score, total}` với `Cache-Control: no-store`.
+- `PUT /interviews/{interview_id}/scorecards/me`: cùng quyền Job + CSRF, upsert nguyên tử phiếu chấm của chính người đăng nhập (`recommendation` trong 5 mức `strong_yes|yes|neutral|no|strong_no`, `overall_score` 1–5, `criteria_scores` 1–20 mục mỗi mục 1–5 điểm, `strengths`, `concerns`), ghi `audit_log` (`interview.scorecard_saved`) chỉ gồm metadata. Khi purge T29, xoá `criteria_scores`, `strengths`, `concerns` về SQL NULL.
+- `applications.rejected_reason_code` lưu mã chuẩn tương ứng `RejectedReason` (`missing_skills`, `missing_experience`, `salary_mismatch`, `no_response`, `hiring_unit_declined`, `other`).
+- `GET /reports/rejections?from=&to=&recruiter_id=&job_id=&hiring_unit_id=`: cùng bộ lọc và phạm vi quyền như `/reports/summary` (giữ `definition_status: "draft"`), trả `{period, total, unclassified, items}` phân bố theo 6 mã lý do chuẩn.
+
 ### Contract T30 · Bảo vệ HTTP
 
 Mọi phản hồi API có CSP, nosniff và no-referrer theo spec 07, gồm lỗi và preflight.
