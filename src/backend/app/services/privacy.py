@@ -356,6 +356,14 @@ def purge_candidate(
                 feedback=None, location_or_link=None, interviewers=null(), calendar_meeting_url=None
             )
         )
+        from app.models.recruitment import InterviewScorecard
+
+        interviews_subq = select(Interview.id).where(Interview.application_id.in_(apps))
+        session.execute(
+            update(InterviewScorecard)
+            .where(InterviewScorecard.interview_id.in_(interviews_subq))
+            .values(criteria_scores=null(), strengths=None, concerns=None)
+        )
         session.execute(
             update(Offer).where(Offer.application_id.in_(apps)).values(notes=None, salary=None)
         )

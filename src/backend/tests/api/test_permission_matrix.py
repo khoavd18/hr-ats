@@ -356,6 +356,18 @@ CASES = [
     Case("interview-edit", "PATCH", "/interviews/{interview_id}", body={"result": "pass"}),
     Case("interview-cancel", "POST", "/interviews/{interview_id}/cancel", status=204),
     Case("interview-ics", "GET", "/interviews/{interview_id}/ics"),
+    Case("interview-scorecards-list", "GET", "/interviews/{interview_id}/scorecards"),
+    Case(
+        "interview-scorecard-upsert",
+        "PUT",
+        "/interviews/{interview_id}/scorecards/me",
+        body={
+            "recommendation": "yes",
+            "overall_score": 4,
+            "criteria_scores": [{"criterion": "Chuyên môn", "score": 4}],
+        },
+    ),
+    Case("report-rejections", "GET", "/reports/rejections", "all", params=REPORT_PERIOD),
     Case(
         "offer-create",
         "POST",

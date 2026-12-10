@@ -123,3 +123,26 @@ class RecruiterMetrics(BaseModel):
 class RecruitersReport(BaseModel):
     period: ReportPeriod
     items: list[RecruiterMetrics]
+
+
+RejectionCode = Literal[
+    "missing_skills",
+    "missing_experience",
+    "salary_mismatch",
+    "no_response",
+    "hiring_unit_declined",
+    "other",
+]
+
+
+class RejectionReasonBucket(BaseModel):
+    code: RejectionCode
+    count: int = 0
+    share: float | None = None
+
+
+class RejectionsReport(BaseModel):
+    period: ReportPeriod
+    total: int = 0
+    unclassified: int = 0
+    items: list[RejectionReasonBucket]

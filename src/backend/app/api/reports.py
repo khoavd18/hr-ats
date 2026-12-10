@@ -9,6 +9,7 @@ from app.schemas.reports import (
     AgreementReport,
     FunnelReport,
     RecruitersReport,
+    RejectionsReport,
     ReportInput,
     SummaryReport,
 )
@@ -40,6 +41,12 @@ def recruiters(params: Params, response: Response, session: DB, actor: CurrentUs
 def ai_agreement(params: Params, response: Response, session: DB, actor: CurrentUser):
     response.headers["Cache-Control"] = "no-store"
     return service.agreement(session, actor, params)
+
+
+@router.get("/rejections", response_model=RejectionsReport)
+def rejections(params: Params, response: Response, session: DB, actor: CurrentUser):
+    response.headers["Cache-Control"] = "no-store"
+    return service.rejections(session, actor, params)
 
 
 @router.get(

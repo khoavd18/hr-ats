@@ -90,6 +90,7 @@ def _change(
     application.stage = to_stage
     application.stage_entered_at = now
     application.rejected_reason = rejected_reason
+    application.rejected_reason_code = rejected_reason.name if rejected_reason is not None else None
     event = StageEvent(
         application_id=application.id,
         from_stage=previous,

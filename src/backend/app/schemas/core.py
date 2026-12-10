@@ -103,6 +103,7 @@ class ApplicationRead(SoftDeletedRead):
     stage_entered_at: datetime
     owner_id: UUID
     rejected_reason: str | None
+    rejected_reason_code: str | None = None
     ai_status: ProcessingStatus
     ai_level: AiLevel | None
     ai_score: int | None

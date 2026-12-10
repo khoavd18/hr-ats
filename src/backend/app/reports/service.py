@@ -14,6 +14,7 @@ from app.schemas.reports import (
     Metrics,
     RecruiterMetrics,
     RecruitersReport,
+    RejectionsReport,
     ReportInput,
     ReportPeriod,
     SummaryReport,
@@ -79,3 +80,9 @@ def recruiter_rows(
 def recruiters(session: Session, actor: User, params: ReportInput) -> RecruitersReport:
     start, end, filters, period = queries.prepare(session, actor, params)
     return recruiter_rows(session, start, end, filters, period)
+
+
+def rejections(session: Session, actor: User, params: ReportInput) -> RejectionsReport:
+    start, end, filters, period = queries.prepare(session, actor, params)
+    total, unclassified, items = queries.rejection_reasons(session, start, end, filters)
+    return RejectionsReport(period=period, total=total, unclassified=unclassified, items=items)
