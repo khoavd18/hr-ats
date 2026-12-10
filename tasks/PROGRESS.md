@@ -48,9 +48,34 @@
 | T44 | review | 2026-12-06 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Chờ review/merge. |
 | T45 | review | 2026-12-10 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration mới 0017, giữ KPI draft. Kiểm chứng cuối: 98 backend, 201 Vitest, 20 E2E, 18 Node, 11 n8n smoke đạt; Ruff/mypy/lint/typecheck/build đạt. Full backend ban đầu có 1 CLI timeout đã qua ở lượt 98 ca; 12 OCR skip. Chờ review/merge. |
 | T46 | review | 2026-12-10 | VERIFIED: tài khoản đa thiết bị (`user_sessions`, tối đa 10 phiên), xoay/chống phát lại refresh token, quên/đặt lại mật khẩu qua email (HMAC 30 phút, chống dò email, rate limit), admin đặt lại mật khẩu có audit và trang `/account`, `/forgot-password`, `/reset-password`. Migration `0018_sessions_password_reset`, 968 ca auth + ma trận phân quyền, 74 ca DB/auth/users/hardening/config, 207 Vitest, Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
+| T47 | review | 2026-12-10 | VERIFIED: bảng metadata `llm_usage_events` (migration `0019_llm_usage_events`), ghi nhận token/latency/outcome qua `capture_llm_usage` ở cả `parse_cv`, `score_cv`, `report_narrative`, API admin `GET /settings/operations?days=1..90` (độ sâu queue Redis có fallback an toàn, tỉ lệ lỗi CV/email/webhook, chi phí ước tính chỉ tính khi cấu hình đơn giá) và tab Giám sát hệ thống trong `/settings`. Kiểm chứng: 52 ca migration/pipeline/scoring + 13 ca operations/matrix/inventory, 20 Vitest (gồm `i18n-usage`), Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T47 · 2026-12-10 · review
+
+- VERIFIED: migration additive `0019_llm_usage_events` thêm bảng `llm_usage_events` chỉ lưu
+  metadata (`task`, `provider`, `model`, `outcome`, `input_tokens`, `output_tokens`, `duration_ms`,
+  `job_id`), không lưu CV/prompt/PII. Upgrade/downgrade/upgrade trên DB trống và
+  `compare_metadata == []` đều đạt.
+- VERIFIED: bổ sung `capture_llm_usage()` trong `hr_ats_ai.llm` (kèm truyền context qua
+  `ThreadPoolExecutor` ở `parse_cv`) và gắn vào cả 3 tác vụ AI (`process_cv_file`,
+  `score_application`, `generate_draft`), ghi nhận cả lượt lỗi sau rollback savepoint.
+- VERIFIED: `GET /api/v1/settings/operations?days=1..90` chỉ dành cho `admin` (`Cache-Control:
+  no-store`), đọc độ sâu 3 queue Redis (`ai`, `email`, `default`) với fallback an toàn khi Redis
+  lỗi, tổng hợp CV/email/webhook và mức dùng AI theo model & top 10 Job. Không gán cứng giá model:
+  chỉ tính `estimated_cost_usd` khi cấu hình `LLM_INPUT_COST_PER_1M_USD` và
+  `LLM_OUTPUT_COST_PER_1M_USD`.
+- VERIFIED: tab `Giám sát hệ thống` chỉ hiện cho `admin` tại `/settings`, toàn bộ văn bản qua
+  `vi.ts`, chọn kỳ 7/30/90 ngày và xử lý lỗi Redis/tải dữ liệu an toàn.
+- VERIFIED: `ruff check`/`ruff format --check` (270 file), `mypy app` (135 source files),
+  52 ca `test_database`/`test_cv_pipeline`/`test_scoring`/`test_operations`, 13 ca
+  `test_operations` + `test_permission_matrix` (`operations-status` đủ 9 principal + OpenAPI
+  inventory), frontend `lint`, `typecheck` và 20/20 Vitest tập trung (`operations-settings`,
+  `i18n-usage`, `vi`, `account-security`, `auth-gate`) đều đạt.
+- ASSUMED: quy tắc không tự điền đơn giá USD ghi ở `open-questions.md` #124.
+- NOT TESTED: số liệu token/chi phí từ provider LLM thật và tải production.
 
 ## T46 · 2026-12-10 · review
 

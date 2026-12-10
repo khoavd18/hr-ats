@@ -190,6 +190,7 @@ CASES = [
         {"application_id": "$application_id"},
     ),
     Case("mailbox", "GET", "/settings/mailbox", "manager"),
+    Case("operations-status", "GET", "/settings/operations", "admin"),
     Case("integration-settings", "GET", "/settings/integrations", "admin"),
     Case("integration-toggle", "PUT", "/settings/integrations/{kind}", "admin", {"enabled": True}),
     Case("integration-test", "POST", "/settings/integrations/{kind}/test", "admin", status=202),

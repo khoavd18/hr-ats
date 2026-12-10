@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from hr_ats_ai.anonymize import CVPrivacyError
 from hr_ats_ai.extract import ExtractionError, ExtractResult, extract_text
-from hr_ats_ai.llm import get_llm_client
+from hr_ats_ai.llm import LLMUsageRecord, capture_llm_usage, get_llm_client
 from hr_ats_ai.parse import parse_cv
 from hr_ats_ai.redact import redact_contacts
 from hr_ats_ai.score import score_cv
@@ -36,6 +36,7 @@ from app.services.dedupe import IdentityConflict, possible_duplicate, save_candi
 from app.services.embeddings import embed_candidate
 from app.services.erasure import erase_unlinked_file, erased_before
 from app.services.integration_events import queue_notification
+from app.services.operations import record_llm_usage
 from app.storage import build_storage
 from app.workers.celery_app import celery_app
 
@@ -109,6 +110,7 @@ def process_cv_file(cv_file_id: str) -> None:
         error = "Không thể đọc tệp CV đã lưu. Vui lòng thử lại."
         code = "CV_PROCESSING_FAILED"
         extracted: ExtractResult | None = None
+        parse_usage: list[LLMUsageRecord] = []
         try:
             # Roll back every partial candidate/file change on failure, while
             # retaining the outer lock so failed can still be saved atomically.
@@ -147,7 +149,11 @@ def process_cv_file(cv_file_id: str) -> None:
                 code = "CV_PROCESSING_FAILED"
                 text, emails, phones = redact_contacts(input_text)
                 error = "Không thể phân tích CV. Vui lòng thử lại."
-                result = parse_cv(text, client=get_llm_client(settings))
+                with capture_llm_usage() as captured:
+                    try:
+                        result = parse_cv(text, client=get_llm_client(settings))
+                    finally:
+                        parse_usage.extend(captured)
                 cv_file.parsed_json = result.parsed.model_dump(mode="json")
                 cv_file.parse_model = result.model
                 cv_file.parse_prompt_version = result.prompt_version
@@ -228,6 +234,8 @@ def process_cv_file(cv_file_id: str) -> None:
                 cv_file.extracted_text = extracted.text
                 cv_file.extraction_method = extracted.method
                 cv_file.page_count = extracted.page_count
+        if parse_usage:
+            record_llm_usage(session, parse_usage, task="parse_cv", job_id=cv_file.job_id)
         session.commit()
         if cv_file.status == ProcessingStatus.done and application_id is not None:
             dispatch_score(session, application_id)
@@ -265,6 +273,7 @@ def score_application(application_id: str) -> None:
                 application.ai_status = ProcessingStatus.failed
                 session.commit()
             return
+        score_usage: list[LLMUsageRecord] = []
         try:
             with session.begin_nested():
                 application.ai_status = ProcessingStatus.running
@@ -274,14 +283,18 @@ def score_application(application_id: str) -> None:
                 if not candidate.anonymized_text:
                     raise ValueError("Missing anonymized text")
                 settings = get_settings()
-                result = score_cv(
-                    candidate.anonymized_text,
-                    job_title=job.title,
-                    job_description=job.description,
-                    must_have=job.must_have,
-                    nice_to_have=job.nice_to_have,
-                    client=get_llm_client(settings),
-                )
+                with capture_llm_usage() as captured:
+                    try:
+                        result = score_cv(
+                            candidate.anonymized_text,
+                            job_title=job.title,
+                            job_description=job.description,
+                            must_have=job.must_have,
+                            nice_to_have=job.nice_to_have,
+                            client=get_llm_client(settings),
+                        )
+                    finally:
+                        score_usage.extend(captured)
                 computed = compute_score(
                     result.judged.criteria,
                     candidate.anonymized_text,
@@ -321,6 +334,8 @@ def score_application(application_id: str) -> None:
             # Roll back partial score/activity; no provider/CV exception text is stored.
             reset_score(application)
             application.ai_status = ProcessingStatus.failed
+        if score_usage:
+            record_llm_usage(session, score_usage, task="score_cv", job_id=application.job_id)
         session.commit()
 
 

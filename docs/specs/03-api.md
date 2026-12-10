@@ -33,6 +33,10 @@ trả 202 cùng ID sự kiện. Ba thao tác chỉ dành cho admin dùng session
 trình duyệt hiện hành. Nhật ký trả thời điểm, loại thông báo, trạng thái
 và mã lỗi, không chứa payload hoặc thông tin kết nối.
 
+### Contract T47 · Giám sát hệ thống & chi phí AI
+
+`GET /settings/operations?days=30` (`days` trong 1–90): chỉ `admin` đang hoạt động, trả `Cache-Control: no-store`. Trả độ sâu 3 hàng đợi Redis (`ai`, `email`, `default`; nếu Redis lỗi trả `queues.available=false` và `null` thay vì 500), thống kê xử lý CV/email/webhook trong kỳ và tổng hợp `llm_usage_events` (số lượt, lỗi, token đầu vào/ra, thời gian trung bình, theo tác vụ/model và top 10 Job). `estimated_cost_usd` chỉ được tính khi đã cấu hình cả `LLM_INPUT_COST_PER_1M_USD` và `LLM_OUTPUT_COST_PER_1M_USD`, ngược lại trả `null`. Không chứa CV, prompt hay PII.
+
 ### Contract T30 · Bảo vệ HTTP
 
 Mọi phản hồi API có CSP, nosniff và no-referrer theo spec 07, gồm lỗi và preflight.
