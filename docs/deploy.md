@@ -5,15 +5,16 @@
 | Mục | Tối thiểu | Khuyến nghị |
 |---|---|---|
 | CPU | 2 vCPU | 4 vCPU |
-| RAM | 4 GB | 8 GB |
+| RAM | 8 GB (khi dùng `BAAI/bge-m3` local với `API_WORKERS=1`, `WORKER_CONCURRENCY=1`) | 16 GB (khi `API_WORKERS=2`, `WORKER_CONCURRENCY=2`) |
 | Ổ đĩa | 40 GB SSD | 100 GB SSD |
 | OS | Ubuntu 22.04 / 24.04 LTS | Ubuntu 24.04 LTS |
 | Docker | ≥ 25 | Docker Engine 27 |
 | Docker Compose | ≥ 2.24 | Docker Compose 2.29 |
 
 **Lưu ý:**
-- Model embedding `BAAI/bge-m3` cần thêm ~2 GB RAM và ~1.5 GB ổ đĩa (tải lần đầu).
+- Model embedding `BAAI/bge-m3` cần ~1.5 GB ổ đĩa (lưu trong volume `ai_models`, tải một lần) và **~2 GB RAM cho mỗi tiến trình** `uvicorn`/`celery` gọi embedding. Điều chỉnh `API_WORKERS` và `WORKER_CONCURRENCY` theo dung lượng RAM thực tế để tránh OOM.
 - Nếu dùng Tesseract OCR với nhiều CV scan cùng lúc, cần thêm CPU.
+- Trước khi dùng với dữ liệu ứng viên thật, cần rà soát bản quyền `PyMuPDF` (AGPL/commercial), chốt provider/model trong `docs/ml/llm-contract.md` và xác nhận pháp chế theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15.
 
 ---
 
@@ -50,9 +51,12 @@ nano .env.prod
 | Biến | Mô tả |
 |---|---|
 | `SECRET_KEY` | Key bí mật JWT (tạo bằng `python -c "import secrets; print(secrets.token_hex(32))"`) |
-| `POSTGRES_PASSWORD` | Mật khẩu PostgreSQL (đặt mạnh, ít nhất 16 ký tự) |
+| `POSTGRES_PASSWORD` | Mật khẩu PostgreSQL (đặt mạnh, ít nhất 16 ký tự; khớp `DATABASE_URL`) |
+| `REDIS_PASSWORD` | Mật khẩu Redis (đặt mạnh, ít nhất 16 ký tự; khớp `REDIS_URL`) |
 | `DOMAIN` | Domain của hệ thống (ví dụ: `ats.example.com`) |
-| `LLM_PROVIDER` + API key | `anthropic` + `ANTHROPIC_API_KEY` hoặc `openai` + `OPENAI_API_KEY` |
+| `LLM_PROVIDER` + `LLM_MODEL` + API key | Provider/model đã duyệt trong `docs/ml/llm-contract.md` (`anthropic` / `openai` / `ollama`) |
+| `INSTALL_LOCAL_EMBEDDING` | Giữ `true` khi build image chạy `EMBEDDING_PROVIDER=local` (`BAAI/bge-m3`) |
+| `TRUSTED_PROXY_IPS` | CIDR mạng Docker nội bộ của Caddy (mặc định `172.16.0.0/12,10.0.0.0/8,192.168.0.0/16`, không đặt `*`) |
 | `SMTP_HOST` / `SMTP_USER` / `SMTP_PASSWORD` | Cấu hình SMTP để gửi email |
 | `FRONTEND_ORIGIN` | URL đầy đủ của frontend (ví dụ: `https://ats.example.com`) |
 
@@ -87,7 +91,16 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm api \
 
 Lệnh hỏi mật khẩu hai lần qua terminal và tạo user với role `admin`.
 
-### 8. Khởi động toàn bộ hệ thống
+### 8. Chạy kiểm tra preflight trước khi mở dịch vụ
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm api \
+    python -m app.scripts.preflight
+```
+
+Lệnh kiểm tra cấu hình LLM/embedding/OCR, quyền ghi storage, kết nối PostgreSQL + extension `vector`/`unaccent`, trạng thái migration Alembic và kết nối Redis mà không in secret hay dữ liệu cá nhân. Thêm `--strict` nếu muốn coi cảnh báo (ví dụ SMTP/Redis) là lỗi.
+
+### 9. Khởi động toàn bộ hệ thống
 
 ```bash
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
@@ -95,11 +108,11 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
 docker compose --env-file .env.prod -f docker-compose.prod.yml ps
 ```
 
-### 9. Kiểm tra hoạt động
+### 10. Kiểm tra hoạt động
 
 ```bash
-# API health
-curl -f https://ats.example.com/health
+# API health (khớp prefix /api/v1 của FastAPI)
+curl -f https://ats.example.com/api/v1/health
 
 # Logs
 docker compose --env-file .env.prod -f docker-compose.prod.yml logs -f api
@@ -172,7 +185,9 @@ automation exec -T n8n-db pg_restore -U postgres --dbname=n8n \
 chạy `automation stop n8n n8n-db`. Sau đó chạy lại Caddy với Compose cơ
 bản nếu cần gỡ vhost n8n. Volume PostgreSQL và n8n được giữ cho lần bật lại.
 
-## Backup database hằng ngày
+## Backup database và file CV hằng ngày
+
+Khi dùng `STORAGE_BACKEND=local`, cần sao lưu **đồng thời** PostgreSQL và volume `storage_data` (nếu chỉ sao lưu DB, bản khôi phục sẽ thiếu file CV gốc). Lưu ý pháp lý (`docs/specs/open-questions.md` #108): bản sao lưu giữ file tối đa 14 ngày; pháp chế cần xác nhận chính sách xoá backup đối với yêu cầu xoá dữ liệu cá nhân.
 
 ### Cài đặt tự động (cron trên máy host)
 
@@ -180,49 +195,64 @@ bản nếu cần gỡ vhost n8n. Volume PostgreSQL và n8n được giữ cho l
 # Mở crontab
 crontab -e
 
-# Thêm dòng sau (backup lúc 2:00 SA hằng ngày)
+# Backup DB lúc 2:00 SA và backup file CV lúc 2:10 SA hằng ngày
 0 2 * * * docker compose --env-file /srv/hr-ats/.env.prod -f /srv/hr-ats/docker-compose.prod.yml exec -T db /backup/backup-db.sh >> /srv/hr-ats/src/backend/var/backups/backup.log 2>&1
+10 2 * * * docker compose --env-file /srv/hr-ats/.env.prod -f /srv/hr-ats/docker-compose.prod.yml run --rm --no-deps -v /srv/hr-ats/src/backend/scripts/backup:/backup:ro -v /srv/hr-ats/src/backend/var/backups:/backups --entrypoint bash api /backup/backup-storage.sh >> /srv/hr-ats/src/backend/var/backups/backup-storage.log 2>&1
 ```
 
 ### Chạy backup thủ công
 
 ```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec db /backup/backup-db.sh
+# 1. Backup PostgreSQL
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T db /backup/backup-db.sh
+
+# 2. Backup file CV (STORAGE_BACKEND=local)
+docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm --no-deps \
+    -v "$(pwd)/src/backend/scripts/backup:/backup:ro" \
+    -v "$(pwd)/src/backend/var/backups:/backups" \
+    --entrypoint bash api /backup/backup-storage.sh
 ```
 
 ### Kiểm tra các bản backup
 
 ```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec db ls -lh /backups/
+ls -lh src/backend/var/backups/
 ```
 
-Backup lưu tại `src/backend/var/backups/` trên máy chủ và xuất hiện trong container tại `/backups/`. Script dọn file cũ hơn thời hạn 14 ngày. Ví dụ sao lưu ra ngoài:
+Backup DB (`hr_ats_*.sql.gz`) và file CV (`storage_*.tar.gz`) đều lưu tại `src/backend/var/backups/` trên máy chủ. Cả hai script tự dọn bản cũ hơn 14 ngày. Sao lưu ra ngoài máy chủ (mã hoá):
 
 ```bash
-# Copy bản backup mới nhất ra máy host
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T db sh -c \
-    "ls -t /backups/hr_ats_*.sql.gz | head -1 | xargs cat" \
-    > /mnt/backup/hr_ats_$(date +%Y%m%d).sql.gz
+# Ví dụ copy cặp backup mới nhất ra thư mục mount ngoài
+cp "$(ls -t src/backend/var/backups/hr_ats_*.sql.gz | head -1)" /mnt/backup/
+cp "$(ls -t src/backend/var/backups/storage_*.tar.gz | head -1)" /mnt/backup/
 ```
 
 ---
 
-## Khôi phục database
+## Khôi phục database và file CV
 
-> **Cảnh báo:** Khôi phục sẽ xoá toàn bộ dữ liệu hiện tại.
+> **Cảnh báo:** Khôi phục sẽ xoá toàn bộ dữ liệu hiện tại. Khi dùng `STORAGE_BACKEND=local`, cần khôi phục cả DB và file CV cùng thời điểm.
 
 ```bash
-# 1. Dừng api và worker (tránh ghi dữ liệu khi đang restore)
+# 1. Dừng api, worker và beat (tránh ghi dữ liệu khi đang restore)
 docker compose --env-file .env.prod -f docker-compose.prod.yml stop api worker beat
 
 # 2. Xem danh sách backup
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec db ls -lh /backups/
+ls -lh src/backend/var/backups/
 
-# 3. Khôi phục từ file backup cụ thể
+# 3. Khôi phục PostgreSQL
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T db \
     /backup/restore-db.sh /backups/hr_ats_20260101_020000.sql.gz
 
-# 4. Khởi động lại
+# 4. Khôi phục file CV (nếu dùng STORAGE_BACKEND=local)
+docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm --no-deps \
+    -v "$(pwd)/src/backend/scripts/backup:/backup:ro" \
+    -v "$(pwd)/src/backend/var/backups:/backups:ro" \
+    --entrypoint bash api /backup/restore-storage.sh /backups/storage_20260101_021000.tar.gz
+
+# 5. Kiểm tra preflight và khởi động lại
+docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm api \
+    python -m app.scripts.preflight
 docker compose --env-file .env.prod -f docker-compose.prod.yml start api worker beat
 ```
 
@@ -293,6 +323,17 @@ docker system df -v
 ---
 
 ## Khắc phục sự cố thường gặp
+
+### Gói T41/T44 · CV cần kiểm tra và Google Calendar
+
+VERIFIED: dùng migration additive mới 0015/0016; không sửa 0001–0014. Chạy lệnh
+migrate chuẩn trước khi khởi động API/worker mới, build lại web và image n8n.
+Không downgrade schema để rollback ứng dụng; giữ schema và tắt tích hợp khi
+cần. Hướng dẫn OAuth, lịch riêng, service token và publish W3 ở
+[automation/n8n/README.md](../automation/n8n/README.md#w3--google-calendar-t41).
+Chi tiết hợp đồng và xóa dữ liệu ở [spec 10](specs/10-cv-review-calendar.md).
+Google thật NOT TESTED trong lượt phát triển; cần kết nối tài khoản được duyệt
+và đặt một lịch giả trước khi dùng cho lịch thật. Nút Gửi thử chỉ kiểm HMAC/ACK.
 
 | Vấn đề | Kiểm tra | Giải pháp |
 |---|---|---|

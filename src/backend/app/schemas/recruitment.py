@@ -20,6 +20,12 @@ Money = Annotated[int, Field(strict=True, ge=0, le=2147483647)]
 InterviewResult = Literal["pending", "pass", "fail", "no_show"]
 OfferStatus = Literal["draft", "sent", "accepted", "declined"]
 PlacementStatus = Literal["active", "left_in_guarantee", "completed"]
+ScorecardRecommendation = Literal["strong_yes", "yes", "neutral", "no", "strong_no"]
+ScoreValue = Annotated[int, Field(strict=True, ge=1, le=5)]
+CriterionLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+ShortNote = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 def trim_interviewers(values: list[str]) -> list[str]:
@@ -124,6 +130,7 @@ class InterviewRead(RecordRead):
     interviewers: list[str]
     result: InterviewResult
     feedback: str | None
+    calendar_revision: int = 0
 
 
 class OfferRead(RecordRead):
@@ -149,4 +156,39 @@ class RecruitmentRecords(InputModel):
 
 class InterviewList(InputModel):
     items: list[InterviewRead]
+    total: int
+
+
+class ScorecardCriterion(InputModel):
+    criterion: CriterionLabel
+    score: ScoreValue
+    note: ShortNote | None = None
+
+
+class ScorecardUpsert(InputModel):
+    recommendation: ScorecardRecommendation
+    overall_score: ScoreValue
+    criteria_scores: list[ScorecardCriterion] = Field(min_length=1, max_length=20)
+    strengths: NoteText | None = None
+    concerns: NoteText | None = None
+
+
+class ScorecardRead(InputModel):
+    id: UUID
+    interview_id: UUID
+    reviewer_id: UUID
+    reviewer_name: str
+    recommendation: ScorecardRecommendation
+    overall_score: int
+    criteria_scores: list[ScorecardCriterion]
+    strengths: str | None
+    concerns: str | None
+    is_mine: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ScorecardList(InputModel):
+    items: list[ScorecardRead]
+    average_score: float | None
     total: int

@@ -3,6 +3,7 @@
 import unicodedata
 from dataclasses import dataclass, field
 
+from hr_ats_ai.anonymize import prepare_cv_for_ai
 from hr_ats_ai.llm import LLMClient, LLMValidationError, get_llm_client
 from hr_ats_ai.prompts import load_prompt
 from hr_ats_ai.schemas import ScoreOutput
@@ -30,6 +31,7 @@ def score_cv(
     version: int = 1,
 ) -> ScoreResult:
     """Caller supplies anonymized_text only. Never read raw CV or parsed identity here."""
+    anonymized_text = prepare_cv_for_ai(anonymized_text, None)
     client = client if client is not None else get_llm_client()
     prompt = load_prompt("score_cv", version).render(
         anonymized_text=anonymized_text,

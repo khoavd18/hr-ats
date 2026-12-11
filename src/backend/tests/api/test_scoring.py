@@ -112,7 +112,7 @@ def test_bank_create_scoring_rescore_and_no_recruitment_side_effects(
     assert application.ai_model == "fake-v1" and application.ai_prompt_version == "v1"
     assert application.ai_scored_at is not None
     assert application.ai_reasons and application.ai_criteria and application.ai_flags == []
-    assert sent[0]["anonymized_text"] == records.candidate.anonymized_text
+    assert sent[0]["anonymized_text"] == records.candidate.anonymized_text.strip()
     assert records.candidate.full_name not in json.dumps(sent, ensure_ascii=False)
     assert len(score_activities(db_session)) == 1
     activity = score_activities(db_session)[0]

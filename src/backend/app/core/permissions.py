@@ -85,7 +85,7 @@ def authorize(
 ) -> None:
     allowed = False
     if user.is_active:
-        if action in {"users.manage", "data_requests.manage", "audit_log.view"}:
+        if action in {"users.manage", "data_requests.manage", "audit_log.view", "operations.view"}:
             allowed = user.role == UserRole.admin
         elif action == "cv_bank.merge":
             allowed = user.role in {UserRole.admin, UserRole.lead}

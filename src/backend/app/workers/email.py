@@ -62,19 +62,21 @@ def send_email_message(
             template = session.get(EmailTemplate, row.template_id) if row.template_id else None
             from app.email.inbound import receipt_candidate
             from app.reports.scheduled import MANAGERS, report_kind
+            from app.services.report_delivery import email_outcome, validate_email
             from app.workers.reminders import is_reminder, reminder_html
 
             # Intake receipts use a CV's UUID as their record UUID. Human drafts
             # always have independent UUIDs and still require the T23 send action.
             intake_receipt = session.get(CvFile, row.id) is not None
             task_reminder = is_reminder(row)
-            scheduled_report = report_kind(row) is not None
+            approved_report = validate_email(session, row)
+            scheduled_report = report_kind(row) is not None or approved_report
             application = None
             candidate_id = None
             job_id = None
             if scheduled_report:
-                if actor.role not in MANAGERS or row.to_email != actor.email:
-                    raise AppError("FORBIDDEN", "Không còn quyền nhận báo cáo.", 403)
+                if not approved_report or actor.role not in MANAGERS:
+                    raise AppError("REPORT_NOT_APPROVED", "Báo cáo cần được quản lý duyệt.", 403)
                 # Keep the original period/snapshot through retries, including
                 # a retry after midnight or a Monday week boundary.
             elif task_reminder:
@@ -98,6 +100,9 @@ def send_email_message(
             row.status = EmailStatus.failed
             row.error = "Không thể gửi email. Kiểm tra quyền truy cập và thông tin hồ sơ."
             row.scheduled_for = None
+            from app.services.report_delivery import email_outcome
+
+            email_outcome(session, row)
             session.commit()
             return
         recent = select(EmailMessage.sent_at).where(
@@ -154,6 +159,7 @@ def send_email_message(
                     payload={"email_message_id": str(row.id)},
                 )
         checkpoint = row.scheduled_for.isoformat() if row.scheduled_for else ""
+        email_outcome(session, row)
         session.commit()
     if delay is not None and not self.request.is_eager:
         # The retry carries no original SMTP exception or message content.

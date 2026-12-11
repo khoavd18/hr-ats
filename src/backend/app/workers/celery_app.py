@@ -16,6 +16,7 @@ def create_celery_app(settings: Settings) -> Celery:
         include=[
             "app.workers.tasks",
             "app.workers.email",
+            "app.workers.password_reset",
             "app.email.inbound",
             "app.workers.reminders",
             "app.workers.overdue_webhook",
@@ -33,11 +34,21 @@ def create_celery_app(settings: Settings) -> Celery:
         task_routes={
             **{
                 name: {"queue": "ai"}
-                for name in ("process_cv_file", "score_application", "rescore_job")
+                for name in (
+                    "process_cv_file",
+                    "score_application",
+                    "rescore_job",
+                    "generate_report_draft",
+                )
             },
             **{
                 name: {"queue": "email"}
-                for name in ("send_email_message", "poll_inbox", "remind_due_tasks")
+                for name in (
+                    "send_email_message",
+                    "send_password_reset_email",
+                    "poll_inbox",
+                    "remind_due_tasks",
+                )
             },
         },
         task_always_eager=testing,
@@ -88,6 +99,10 @@ def create_celery_app(settings: Settings) -> Celery:
             "daily-report": {
                 "task": "generate_daily_report",
                 "schedule": crontab(hour=18, minute=0),
+            },
+            "recover-report-deliveries": {
+                "task": "recover_report_deliveries",
+                "schedule": 60.0,
             },
             **(
                 {

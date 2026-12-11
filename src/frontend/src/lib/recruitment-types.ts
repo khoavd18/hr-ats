@@ -8,6 +8,7 @@ export type Interview = {
   result: "pending" | "pass" | "fail" | "no_show";
   feedback: string | null;
   updated_at: string;
+  calendar_revision?: number;
 };
 export type Offer = {
   id: string;

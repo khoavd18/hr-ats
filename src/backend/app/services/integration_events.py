@@ -14,12 +14,13 @@ from app.models.integrations import WEBHOOK_PATH_PATTERN, IntegrationEvent, Webh
 
 WEBHOOK_PATH = re.compile(WEBHOOK_PATH_PATTERN, re.ASCII)
 SIGNATURE_WINDOW_SECONDS = 300
-IntegrationKind = Literal["cv-scored", "pipeline", "overdue", "daily-report"]
+IntegrationKind = Literal["cv-scored", "pipeline", "overdue", "daily-report", "calendar"]
 PATHS: dict[IntegrationKind, str] = {
     "cv-scored": "/webhook/hr-ats/cv-scored",
     "pipeline": "/webhook/hr-ats/pipeline",
     "overdue": "/webhook/hr-ats/overdue",
     "daily-report": "/webhook/hr-ats/daily-report",
+    "calendar": "/webhook/hr-ats/calendar",
 }
 Payload = dict[str, int | str]
 EVENT_KINDS: dict[str, IntegrationKind] = {
@@ -29,6 +30,8 @@ EVENT_KINDS: dict[str, IntegrationKind] = {
     "interview.cancelled": "pipeline",
     "task.overdue": "overdue",
     "report.daily_ready": "daily-report",
+    "report.approved": "daily-report",
+    "interview.calendar_changed": "calendar",
 }
 
 
@@ -88,9 +91,20 @@ def validate_payload(event_type: str, payload: Payload) -> None:
             and is_report_date(payload.get("report_date"))
             and all(is_count(payload.get(key)) for key in counts)
         )
+    elif event_type in {"interview.calendar_changed", "report.approved"}:
+        reference = "report_id" if event_type == "report.approved" else "interview_id"
+        valid = (
+            set(payload) == {reference, "revision"}
+            and is_reference(payload.get(reference))
+            and is_count(payload.get("revision"), minimum=1)
+        )
     else:
         valid = False
-    metadata = {key: value for key, value in payload.items() if key != "application_id"}
+    metadata = {
+        key: value
+        for key, value in payload.items()
+        if key not in {"application_id", "interview_id", "report_id"}
+    }
     if not valid or redact(metadata) != metadata:
         raise ValueError("Invalid integration event metadata")
 
@@ -103,13 +117,12 @@ def queue_notification(
     now: datetime,
     *,
     expires_at: datetime | None = None,
+    allow_disabled: bool = False,
 ) -> UUID | None:
-    endpoint_id = session.scalar(
-        select(WebhookEndpoint.id).where(
-            WebhookEndpoint.path == PATHS[EVENT_KINDS[event_type]],
-            WebhookEndpoint.enabled.is_(True),
-        )
-    )
+    query = select(WebhookEndpoint.id).where(WebhookEndpoint.path == PATHS[EVENT_KINDS[event_type]])
+    if not allow_disabled:
+        query = query.where(WebhookEndpoint.enabled.is_(True))
+    endpoint_id = session.scalar(query)
     if endpoint_id is None:
         return None
     return enqueue_integration_event(
@@ -120,6 +133,7 @@ def queue_notification(
         payload=payload,
         now=now,
         expires_at=expires_at,
+        allow_disabled=allow_disabled,
     )
 
 
@@ -132,11 +146,12 @@ def enqueue_integration_event(
     payload: Payload,
     now: datetime,
     expires_at: datetime | None = None,
+    allow_disabled: bool = False,
 ) -> UUID | None:
     """Write within the producer's transaction. A retry returns the existing delivery ID."""
     validate_payload(event_type, payload)
     endpoint = session.get(WebhookEndpoint, endpoint_id)
-    if endpoint is None or not endpoint.enabled:
+    if endpoint is None or (not endpoint.enabled and not allow_disabled):
         return None
     event_id = session.scalar(
         insert(IntegrationEvent)

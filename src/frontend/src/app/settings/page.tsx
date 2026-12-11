@@ -7,6 +7,7 @@ import { EmailTemplatesSettings } from "@/components/email-templates-settings";
 import { PrivacySettings } from "@/components/privacy-settings";
 import { MailboxSettings } from "@/components/mailbox-settings";
 import { IntegrationSettings } from "@/components/integration-settings";
+import { OperationsSettings } from "@/components/operations-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/vi";
 
@@ -24,6 +25,7 @@ export default function SettingsPage() {
         {user.role === "admin" && (
           <TabsTrigger value="integrations">{t("integrations.title")}</TabsTrigger>
         )}
+        {user.role === "admin" && <TabsTrigger value="operations">{t("ops.title")}</TabsTrigger>}
       </TabsList>
       {user.role === "admin" && (
         <TabsContent value="users">
@@ -47,6 +49,11 @@ export default function SettingsPage() {
       {user.role === "admin" && (
         <TabsContent value="integrations">
           <IntegrationSettings />
+        </TabsContent>
+      )}
+      {user.role === "admin" && (
+        <TabsContent value="operations">
+          <OperationsSettings />
         </TabsContent>
       )}
     </Tabs>

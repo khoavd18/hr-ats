@@ -97,6 +97,8 @@ def erase_unlinked_file(session: Session, storage: Storage, file: CvFile, now: d
     file.original_filename = None
     file.sha256 = None
     file.extracted_text = None
+    file.review_text = None
+    file.processing_code = None
     file.parsed_json = null()  # SQL NULL, as the purge writes
     file.parse_model = None
     file.parse_prompt_version = None

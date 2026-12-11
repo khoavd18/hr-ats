@@ -9,6 +9,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -94,6 +97,9 @@ jobs:
 
       - name: Tests
         run: npm test
+
+      - name: n8n workflow contracts
+        run: node --test ../../automation/n8n/tests/calendar.test.cjs ../../automation/n8n/tests/report.test.cjs
 
       - name: Build
         env:

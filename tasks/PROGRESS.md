@@ -42,12 +42,273 @@
 | T38 | done | 2026-11-25 | VERIFIED: Cài đặt → Tích hợp, API admin, nhật ký tối thiểu và E2E thật qua receiver giả. Ruff, mypy, lint và typecheck đạt. Đã merge PR #3. |
 | T39 | done | 2026-11-25 | VERIFIED: W1 chấm hồ sơ, W2 stage/lịch, W5 việc quá hạn. 75 test backend đạt, 3 workflow import được và chạy trên n8n cô lập với Telegram giả, kiểm chữ ký sai, hết hạn và replay. Đã merge PR #3. |
 | T40 | done | 2026-11-25 | VERIFIED: W4 báo cáo Telegram, một snapshot tổng hợp mỗi ngày Việt Nam. Workflow thứ tư đã import và kiểm chữ ký, ACK, replay với Telegram giả. Đã merge PR #3. |
-| T41 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
+| T41 | review | 2026-12-06 | VERIFIED: W3 Google Calendar một chiều, revision/ETag, callback có scope/quyền Job, đổi giờ/hủy/thử lại và xử lý freeze hồ sơ. 16 API lịch, 10 Node và toàn bộ 19 E2E đạt. Google thật NOT TESTED; xem báo cáo gói T41/T44. |
 | T42 | todo | 2026-11-25 | Tuỳ chọn, cần pháp chế và duyệt riêng. |
 | T43 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
+| T44 | review | 2026-12-06 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Chờ review/merge. |
+| T45 | review | 2026-12-10 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration mới 0017, giữ KPI draft. Kiểm chứng cuối: 98 backend, 201 Vitest, 20 E2E, 18 Node, 11 n8n smoke đạt; Ruff/mypy/lint/typecheck/build đạt. Full backend ban đầu có 1 CLI timeout đã qua ở lượt 98 ca; 12 OCR skip. Chờ review/merge. |
+| T46 | review | 2026-12-10 | VERIFIED: tài khoản đa thiết bị (`user_sessions`, tối đa 10 phiên), xoay/chống phát lại refresh token, quên/đặt lại mật khẩu qua email (HMAC 30 phút, chống dò email, rate limit), admin đặt lại mật khẩu có audit và trang `/account`, `/forgot-password`, `/reset-password`. Migration `0018_sessions_password_reset`, 968 ca auth + ma trận phân quyền, 74 ca DB/auth/users/hardening/config, 207 Vitest, Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
+| T47 | review | 2026-12-10 | VERIFIED: bảng metadata `llm_usage_events` (migration `0019_llm_usage_events`), ghi nhận token/latency/outcome qua `capture_llm_usage` ở cả `parse_cv`, `score_cv`, `report_narrative`, API admin `GET /settings/operations?days=1..90` (độ sâu queue Redis có fallback an toàn, tỉ lệ lỗi CV/email/webhook, chi phí ước tính chỉ tính khi cấu hình đơn giá) và tab Giám sát hệ thống trong `/settings`. Kiểm chứng: 52 ca migration/pipeline/scoring + 13 ca operations/matrix/inventory, 20 Vitest (gồm `i18n-usage`), Ruff/mypy/lint/typecheck/build đạt. Chờ review/merge. |
+| T48 | review | 2026-12-10 | VERIFIED: phiếu đánh giá phỏng vấn theo từng người (`interview_scorecards`, thang 1–5, khuyến nghị 5 mức, upsert nguyên tử, xoá tự do khi purge T29), mã lý do từ chối chuẩn hoá (`applications.rejected_reason_code` backfill từ `rejected_reason`, migration `0020_scorecards_rejections`), báo cáo nháp `GET /reports/rejections` và thẻ tải lười trên hồ sơ ứng viên/báo cáo. Kiểm chứng: 7 ca migration, 117 ca scorecards/pipeline, 28 ca matrix/inventory, 23 Vitest, Ruff/mypy/lint/typecheck/build (17/17 route) đạt. Chờ review/merge. |
+| T49 | review | 2026-12-10 | VERIFIED: nhận diện kênh email tuyển dụng VN theo tên miền/subdomain (`inbound_emails.channel`, migration `0021_inbound_channel`), làm sạch tiền tố forward/thẻ sàn khi khớp tiêu đề Job, chặn auto-receipt `cv_received` tới địa chỉ `noreply`, báo cáo nháp toàn hộp thư `GET /reports/sources?from=&to=` (chỉ `admin`/`lead`) kèm thẻ tải lười `InboundSourcesCard`, và mở rộng quy tắc ẩn danh CV tiếng Việt (nhãn phụ, icon `U+1F100–U+1FAFF`, tiền tố `CV -`/`TopCV -`, fail-closed `MST`/`BHXH`/`BHYT`). Kiểm chứng: 42 ca DB/inbound/safety + 175 ca ẩn danh/biên riêng tư/nguồn VN + 10 ca matrix/inventory, 16 Vitest, Ruff/mypy/lint/typecheck/build (17/17 route) đạt. Chờ review/merge. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## Review & Hardening · Đợt A + T46–T49 · 2026-12-11 · review
+
+- VERIFIED: thực hiện rà soát độc lập read-only toàn bộ diff `2e6217e..27c1d50` bằng 2 phiên
+  chuyên biệt (Infra/Auth/Ops và Fullstack/Privacy), kết hợp chạy full frontend (**27/27 tệp,
+  212/212 Vitest**), **18/18 Node n8n contract tests** và full backend trừ ma trận 982 ca
+  (**1747 passed, 12 skipped OCR, 1 failed** do `test_cv_download_audit_overlaps_authenticated_undo_without_deadlock`
+  dựng JWT trực tiếp thiếu `UserSession` sau T46).
+- VERIFIED: trên nhánh `task/review-hardening-a-t49`, đã sửa lỗi test hồi quy nói trên cùng toàn
+  bộ **3/3 `[BLOCKER]`** (niêm phong Encrypt-then-MAC `raw_token` trong Redis TTL ngắn + `GETDEL`,
+  chỉ truyền `token_id` kèm `argsrepr` đã che và chặn `args`/`kwargs` trong `logging.py`; chặn
+  ReDoS bậc hai dấu `•` bằng possessive bounded quantifier ở `anonymize.py`; chặn fail-closed
+  `MST`/`BHXH`/`CMND` không dấu `:` kể cả chuỗi bắt đầu bằng `0` đã đổi sang `[PHONE]` và thẻ
+  `BHYT` 15 ký tự), **11/11 `[MAJOR]`** (`THAY-BANG-` / mật khẩu Redis rỗng trong `config.py` &
+  `preflight.py`; gỡ `env_file: .env.prod` khỏi `db`/`web`; healthcheck `worker` sang `CMD-SHELL`;
+  sửa `SIGPIPE`/`pipefail` + staging restore ở `restore-storage.sh` và ghi nguyên tử `umask 077` ở
+  `backup-storage.sh`; cooldown 60s/tài khoản, tách bucket rate limit và trần giờ cho email reset;
+  đo `duration_ms` attempt HTTP cuối và loại `retry_http`/`retry_network` khỏi tổng kết AI; ẩn form
+  `InterviewScorecard` khi đang tải/lỗi; phân loại kênh trên `raw_sender` trước khi cắt 254 ký tự;
+  chuẩn hoá NFC trong `clean_job_subject()`; lọc `NOREPLY_SQL_PATTERN` + `limit(200)` trong
+  `recover_intake()`; xử lý 4 ca rò bố cục CV VN) và các `[MINOR]` trọng yếu. Chi tiết đầy đủ ở
+  `tasks/reviews/review-a-t49.md`.
+- VERIFIED sau vá: `docker compose config --quiet` exit 0; smoke test `backup-storage.sh` /
+  `restore-storage.sh` trong `debian:bookworm-slim` (`BACKUP_RESTORE_OK`, mode `600`); `ruff check`
+  & `ruff format --check` (277 tệp); `mypy app` (137 tệp); `1 passed` ở test hồi quy deadlock;
+  **441/441 passed** qua 14 tệp pytest backend trọng điểm; **55/55 passed** trên
+  `test_permission_matrix.py` (6 route mới T46–T49 + OpenAPI inventory); frontend lint/typecheck,
+  **30/30 Vitest** (7 tệp trọng điểm) và `next build` (**17/17 route**) đều đạt.
+- NOT TESTED: chưa chạy lại trọn bộ ~1.748 ca backend và full 982 ca `test_permission_matrix.py`
+  sau vòng vá (khuyến nghị đẩy nhánh lên remote để GitHub Actions CI chạy toàn bộ trên Linux kèm
+  OCR Tesseract thật).
+
+## T49 · 2026-12-10 · review
+
+- VERIFIED: thêm `src/backend/app/email/sources.py` (`detect_inbound_channel`, `is_noreply_sender`,
+  `clean_job_subject`) phân loại chặt 7 kênh (`topcv`, `vietnamworks`, `linkedin`, `itviec`,
+  `careerviet` gồm cả `careerbuilder.vn`, `glints`, `direct_email`) theo khớp chính xác tên miền
+  hoặc subdomain, chống giả mạo chuỗi con (`not-topcv.vn`, `topcv.vn.evil.invalid`).
+- VERIFIED: migration additive `0021_inbound_channel` thêm cột `inbound_emails.channel`
+  (`VARCHAR(24)`, mặc định `'direct_email'`, CHECK constraint 7 giá trị, có index);
+  upgrade/downgrade/upgrade trên DB trống và `compare_metadata == []` đều đạt.
+- VERIFIED: gắn vào `app/email/inbound.py`: lưu `channel` khi nạp thư, làm sạch tiền tố lặp
+  (`Re:`, `Fwd:`, `FW:`, `Tr:`, `Chuyển tiếp:`) và thẻ `[TopCV]`/`[VietnamWorks]`/`[LinkedIn]`/
+  `[ITviec]`/`[CareerViet]`/`[CareerBuilder]`/`[Glints]` trong `match_job()` khi không có mã
+  `[JOB-XXXXXXXX]` (giữ quy tắc chỉ khớp một Job `open` duy nhất), và chặn gửi tự động
+  `cv_received` tới địa chỉ nhận dạng `noreply`/`no-reply`/`do-not-reply`/`notifications`/
+  `mailer-daemon`/`bounce`/`postmaster`. Khi purge T29, PII `from_email`/`subject`/`error` bị
+  xoá trong khi cột danh mục `channel` được giữ nguyên.
+- VERIFIED: báo cáo nháp `GET /api/v1/reports/sources?from=&to=` chỉ dành cho `admin`/`lead`
+  (quyền `mailbox.view`, `Cache-Control: no-store`), từ chối 422 nếu gửi filter `recruiter_id`/
+  `job_id`/`hiring_unit_id`, loại bản ghi có `deleted_at` và trả đủ 7 kênh (`processed`, `ignored`,
+  `share`, `definition_status: "draft"`). UI thêm `InboundSourcesCard` tải lười trên `/reports`
+  (chỉ hiện khi `team === true`, toàn bộ chữ qua `src/frontend/src/i18n/vi.ts`).
+- VERIFIED: tăng cường `src/ai/hr_ats_ai/anonymize.py` cho bố cục CV TopCV/Canva/VietnamWorks:
+  mở rộng nhãn metadata cá nhân (quốc tịch, quê quán, dân tộc, tôn giáo, chiều cao/cân nặng,
+  người tham chiếu, tình trạng gia đình, facebook/zalo/linkedin/github/portfolio/website), hỗ trợ
+  icon đầu dòng (`U+1F100–U+1FAFF`, loại dòng đứng riêng bắt đầu bằng icon sinh nhật/địa chỉ/giới
+  tính), mở rộng tiêu đề phần chuyên môn, xử lý tiền tố tiêu đề `CV -`/`Resume:`/`TopCV -` mà
+  không che mất chức danh trong thân CV, và chặn đóng sớm `CVPrivacyError` đối với nhãn `MST`/
+  `mã số thuế`/`BHXH`/`BHYT`/`tax id`/`social insurance`/`health insurance` (không chặn nhầm câu
+  mô tả kinh nghiệm thuế/bảo hiểm).
+- VERIFIED: `ruff check`/`ruff format --check` (277 file; và kiểm tra lại `anonymize.py` sau khi
+  mở rộng dải `_ICON` cho `U+1F194`), `mypy app` (137 source files); lượt chạy `test_database`,
+  `test_inbound_email`, `test_inbound_sources`, `test_test_safety` đạt 42/42 (lượt đầu 216/217 chỉ
+  trượt `🆔 CCCD: SYNTHETIC`), chạy lại `test_anonymize` (gồm 50 CV tổng hợp T06) +
+  `test_cv_privacy_boundary` + `test_vn_sources_and_anonymize` đạt **175 passed**,
+  `test_permission_matrix` lọc `report-sources or inventory` đạt **10 passed**; frontend
+  `eslint`, `prettier --check`, `next typegen && tsc --noEmit`, 3 tệp Vitest (**16 passed**:
+  `reports`, `inbound-sources-card`, `i18n-usage`) và `next build` (17/17 route) đều đạt.
+- ASSUMED: giữ receipt tự động cho email cá nhân hợp lệ trích xuất từ CV sàn tuyển dụng và chỉ
+  chặn địa chỉ nhận dạng `noreply`; báo cáo nguồn giữ `definition_status: draft` (xem
+  `docs/specs/open-questions.md` #126).
+- NOT TESTED: chưa thử IMAP thực tế từ TopCV/VietnamWorks/LinkedIn/ITviec/CareerViet/Glints,
+  chưa chạy `T31` eval trên 100–200 CV thật đã ẩn danh, chưa chạy toàn bộ suite backend ~2000+ ca
+  và Playwright E2E riêng cho thẻ `InboundSourcesCard`.
+
+## T48 · 2026-12-10 · review
+
+- VERIFIED: migration additive `0020_scorecards_rejections` bổ sung `applications.rejected_reason_code`
+  (index, CHECK 6 mã chuẩn, backfill từ `rejected_reason` giữ tương thích ngược) và bảng
+  `interview_scorecards` (duy nhất theo `(interview_id, reviewer_id)`, điểm tổng 1–5, khuyến nghị
+  5 mức, `criteria_scores` JSONB mảng hoặc null). Upgrade/downgrade/upgrade trên DB trống và
+  `compare_metadata == []` đều đạt (`7 passed`).
+- VERIFIED: `GET /api/v1/interviews/{interview_id}/scorecards` và
+  `PUT /api/v1/interviews/{interview_id}/scorecards/me` (`Cache-Control: no-store`), upsert nguyên
+  tử bằng `on_conflict_do_update`, ghi `audit_log` chỉ chứa metadata (`interview.scorecard_saved`)
+  không chứa nhận xét tự do. Trong `purge_candidate()` (T29), `criteria_scores`, `strengths` và
+  `concerns` được xoá sạch; giữ lại số đếm/mã danh mục `rejected_reason_code`, `overall_score`,
+  `recommendation`.
+- VERIFIED: báo cáo nháp `GET /api/v1/reports/rejections` dùng lại `prepare()` và `_scope()` của
+  T26, gắn `definition_status: "draft"` và điền đủ 6 mã chuẩn.
+- VERIFIED: component tải lười tiếng Việt qua `vi.ts` gồm `InterviewScorecard` trong
+  `profile-recruitment.tsx` và `RejectionReasonsCard` trong `reports.tsx`.
+- VERIFIED: `ruff check`/`ruff format --check`, `mypy app` (136 file), `test_database.py` (7 ca),
+  `test_scorecards_and_rejections.py` + `test_pipeline.py` (117 ca), `test_permission_matrix.py`
+  lọc `scorecard or report-rejections or inventory` (28 ca), frontend `eslint`, `prettier --check`,
+  `next typegen && tsc --noEmit`, 4 tệp Vitest (23/23 ca: `reports`, `profile-recruitment`,
+  `interview-scorecard`, `i18n-usage`) và `next build` (17/17 route) đều đạt.
+- ASSUMED: giữ định nghĩa phân bố lý do từ chối ở trạng thái `draft` và chọn thang điểm 1–5 cùng
+  5 mức khuyến nghị (ghi ở `docs/specs/open-questions.md` #125).
+- NOT TESTED: chưa chạy toàn bộ suite backend ~2000+ ca và Playwright E2E riêng cho phiếu đánh giá
+  phỏng vấn / thẻ lý do từ chối.
+
+## T47 · 2026-12-10 · review
+
+- VERIFIED: migration additive `0019_llm_usage_events` thêm bảng `llm_usage_events` chỉ lưu
+  metadata (`task`, `provider`, `model`, `outcome`, `input_tokens`, `output_tokens`, `duration_ms`,
+  `job_id`), không lưu CV/prompt/PII. Upgrade/downgrade/upgrade trên DB trống và
+  `compare_metadata == []` đều đạt.
+- VERIFIED: bổ sung `capture_llm_usage()` trong `hr_ats_ai.llm` (kèm truyền context qua
+  `ThreadPoolExecutor` ở `parse_cv`) và gắn vào cả 3 tác vụ AI (`process_cv_file`,
+  `score_application`, `generate_draft`), ghi nhận cả lượt lỗi sau rollback savepoint.
+- VERIFIED: `GET /api/v1/settings/operations?days=1..90` chỉ dành cho `admin` (`Cache-Control:
+  no-store`), đọc độ sâu 3 queue Redis (`ai`, `email`, `default`) với fallback an toàn khi Redis
+  lỗi, tổng hợp CV/email/webhook và mức dùng AI theo model & top 10 Job. Không gán cứng giá model:
+  chỉ tính `estimated_cost_usd` khi cấu hình `LLM_INPUT_COST_PER_1M_USD` và
+  `LLM_OUTPUT_COST_PER_1M_USD`.
+- VERIFIED: tab `Giám sát hệ thống` chỉ hiện cho `admin` tại `/settings`, toàn bộ văn bản qua
+  `vi.ts`, chọn kỳ 7/30/90 ngày và xử lý lỗi Redis/tải dữ liệu an toàn.
+- VERIFIED: `ruff check`/`ruff format --check` (270 file), `mypy app` (135 source files),
+  52 ca `test_database`/`test_cv_pipeline`/`test_scoring`/`test_operations`, 13 ca
+  `test_operations` + `test_permission_matrix` (`operations-status` đủ 9 principal + OpenAPI
+  inventory), frontend `lint`, `typecheck` và 20/20 Vitest tập trung (`operations-settings`,
+  `i18n-usage`, `vi`, `account-security`, `auth-gate`) đều đạt.
+- ASSUMED: quy tắc không tự điền đơn giá USD ghi ở `open-questions.md` #124.
+- NOT TESTED: số liệu token/chi phí từ provider LLM thật và tải production.
+
+## T46 · 2026-12-10 · review
+
+- VERIFIED: migration additive `0018_sessions_password_reset` bổ sung `user_sessions` và
+  `password_reset_tokens` nối sau `0017_report_approvals`; upgrade/downgrade/upgrade trên DB
+  trống và `compare_metadata == []` đều đạt.
+- VERIFIED: hỗ trợ đăng nhập nhiều thiết bị (tối đa 10 phiên/tài khoản, tự thu hồi phiên cũ nhất
+  khi vượt hạn); JWT bắt buộc gắn `sid` và `sver`. Xoay refresh token độc lập theo từng phiên;
+  phát hiện gửi lại refresh token cũ lập tức thu hồi phiên bị lộ mà không ảnh hưởng thiết bị khác.
+  Đăng xuất thường chỉ huỷ phiên hiện tại; đổi mật khẩu, đặt lại mật khẩu, khoá 5 lần sai, đổi
+  quyền/vô hiệu hoá và `POST /auth/logout-all` thu hồi toàn bộ phiên.
+- VERIFIED: quên mật khẩu `POST /auth/forgot-password` (chống dò email, luôn 202, rate limit
+  10/phút/client, chỉ lưu HMAC-SHA256 hiệu lực 30 phút, gửi email nền qua queue `email` không ghi
+  token/email vào log) và `POST /auth/reset-password` (gỡ khoá, vô hiệu token cũ, thu hồi toàn bộ
+  phiên, ghi `audit_log`).
+- VERIFIED: `POST /users/{id}/reset-password` chỉ admin + CSRF, chặn tự đặt lại cho chính mình
+  (409 `SELF_PASSWORD_RESET`), gỡ khoá, thu hồi phiên/token cũ và ghi `audit_log`; đã đưa vào
+  ma trận phân quyền `test_permission_matrix.py`.
+- VERIFIED: giao diện tiếng Việt qua `vi.ts` gồm `/forgot-password`, `/reset-password` (tự xoá
+  token khỏi thanh địa chỉ), `/account` (đổi mật khẩu + quản lý/đăng xuất thiết bị cho mọi vai trò)
+  và nút Đặt lại mật khẩu trong Cài đặt → Người dùng.
+- VERIFIED: `ruff check`/`ruff format --check` (264 file), `mypy app` (131 source files),
+  `test_database` + `test_users` + `test_security_hardening` + `test_celery_app` +
+  `test_production_config` + `test_preflight`, `test_auth` + toàn bộ `test_permission_matrix`
+  (**968 passed**), frontend `lint`, `typecheck`, **207/207 Vitest** (gồm `i18n-usage.test.ts` và
+  `account-security.test.tsx`) và `next build` (17/17 route) đều đạt.
+- ASSUMED: giới hạn 10 phiên/tài khoản, TTL 30 phút và rate limit 10/phút ghi ở `open-questions.md` #123.
+- NOT TESTED: SMTP gửi email quên mật khẩu thật và Playwright E2E riêng cho trang `/account`/`/reset-password`.
+
+## Đợt A · Production Readiness · 2026-12-10 · review
+
+- VERIFIED: sửa 3 lỗi cấu hình production:
+  1. Healthcheck ở `src/backend/Dockerfile`, `docker-compose.prod.yml`, `caddy/Caddyfile`
+     và `docs/deploy.md` chuyển từ `/health` (404) sang `/api/v1/health` khớp FastAPI.
+  2. `src/backend/Dockerfile` thêm `ARG INSTALL_LOCAL_EMBEDDING=false` (cài `--extra
+     local-embedding` khi `true`) và `docker-compose.prod.yml` bật mặc định `true`,
+     mount volume `ai_models:/app/src/ai/var/models` và tham số hóa `API_WORKERS`/`WORKER_CONCURRENCY`.
+  3. `caddy/Caddyfile` mở `max_size 501MiB` riêng cho `POST /api/v1/cv-files` (khớp
+     `MAX_BATCH_BYTES` của `upload_parser.py`) và giữ giới hạn `20MiB` cho mọi route khác.
+- VERIFIED: gia cố hạ tầng và sao lưu production: bật `REDIS_PASSWORD` (`--requirepass` +
+  healthcheck `REDISCLI_AUTH`), thay `--forwarded-allow-ips "*"` bằng `TRUSTED_PROXY_IPS`,
+  thêm `no-new-privileges:true`, mount volume `beat_data:/app/src/backend/var/beat`,
+  thay model placeholder `claude-haiku-5-5` trong `.env.prod.example`, bổ sung
+  `backup-storage.sh`/`restore-storage.sh` (kiểm path traversal và symlink/hardlink) và
+  CLI `app.scripts.preflight` kiểm cấu hình/extension/Alembic/Redis không lộ secret.
+- VERIFIED: cập nhật `.github/workflows/ci.yml` chạy đủ cả `calendar.test.cjs` và
+  `report.test.cjs`. Thêm `tests/unit/test_production_config.py` và `tests/unit/test_preflight.py`.
+- VERIFIED: Ruff check/format (262 file), mypy (130 source files), 43 pytest tập trung
+  (config/prod/preflight/system/hardening), 18/18 Node n8n contract tests, frontend
+  lint + typecheck, `docker compose config --quiet` (cả prod và overlay automation),
+  `caddy:2-alpine` validate cả `Caddyfile` và `automation.Caddyfile`, `preflight` chạy thật
+  trên PostgreSQL/Redis local, và kiểm thử `backup-storage.sh`/`restore-storage.sh` (kể cả
+  chặn symlink) trong container `debian:bookworm-slim`.
+- ASSUMED: các giá trị kỹ thuật mặc định `API_WORKERS=2`, `WORKER_CONCURRENCY=2`,
+  `KEEP_DAYS=14` ghi tại `docs/specs/open-questions.md` #122.
+- NOT TESTED: build image Docker mới với `INSTALL_LOCAL_EMBEDDING=true`, LLM/SMTP/IMAP/Telegram/Google
+  Calendar thật, tải production và review/CI/merge về `main`. Giữ thay đổi trên working tree
+  chờ người dùng xác nhận commit/merge và chọn phạm vi Đợt B.
+
+## T45 · 2026-12-10 · review
+
+- VERIFIED: người dùng duyệt T45. Lịch 18:00 hằng ngày/08:30 thứ Hai chỉ tạo
+  nháp; một snapshot cho mỗi loại/kỳ. AI nhận đúng bảy tổng số nguyên, dùng
+  nhận xét trung tính được kiểm với snapshot; không có tên, CV, liên hệ hoặc
+  định nghĩa KPI mới. Quản lý kiểm tra, sửa nhận xét, chọn đích và xác nhận gửi.
+- VERIFIED: tám API quản lý và hai API dịch vụ, kiểm revision, bản đã duyệt
+  bất biến, approve lặp cùng đích không tạo lượt gửi mới. Email kiểm lại quyền;
+  W4 dùng `report.approved`, scope `reports:deliver`, claim trước Telegram và
+  receipt sau gửi. Trạng thái không chắc chắn cần kiểm tra, không tự gửi lại.
+  Migration `0017_report_approvals` nối sau 0016; không sửa migration lịch sử.
+- VERIFIED: email queued được phục hồi khi duyệt lặp hoặc Beat mỗi 60 giây,
+  tối đa 10 báo cáo đã duyệt mỗi lượt; worker giữ checkpoint chống gửi lặp.
+  Rà soát độc lập sửa race receipt/timeout, lock Event → Delivery khi retry
+  và khoảng trống commit/publish. Không tự retry trạng thái uncertain.
+- VERIFIED: bộ backend nền 2.567 pass/1 CLI timeout/12 OCR skip. Nhóm cuối
+  gồm 98 ca báo cáo/delivery/scheduler/Celery đều đạt, gồm CLI đó và các ca
+  race/phục hồi mới; không sửa timeout CLI hoặc assertion. Trước đó 7 kiểm tra
+  DB/schema và 92 ca quyền/inventory đạt. Không chạy lại toàn bộ suite sau
+  các sửa cuối; xem phạm vi cụ thể trong biên bản bàn giao.
+- VERIFIED: 201 Vitest, 20/20 Playwright không retry, 18 Node và 11 ca thực thi
+  W4 trên n8n cô lập với ATS/Telegram giả đạt. Ruff/format 260 file, mypy
+  129 source files và frontend lint/typecheck/build đạt. README có mô tả CV,
+  kịch bản demo và ảnh thật từ kiểm thử. Các fixture HTTP dùng cổng cao an toàn
+  với Node fetch; đã sửa giả định phân trang và đồng bộ/budget của test cũ.
+- NOT TESTED: provider LLM/SMTP/Telegram/Google thật, tải production, triển khai
+  doanh nghiệp và CI/review độc lập trên remote. Giữ trạng thái `review` đến
+  khi duyệt/merge. [Biên bản và giới hạn](../docs/releases/ai-report-approval-2026-12-10.md)
+  · [Hợp đồng](../docs/specs/11-ai-report-approval.md).
+
+## T41/T44 · 2026-12-06 · review
+
+T41 kết nối Google thật (yêu cầu tiếp theo): VERIFIED — chuẩn bị n8n named volume,
+callback localhost:35678, bridge nội bộ và API/DB CV giả riêng; W3 đã gắn credential
+riêng, endpoint ATS giữ tắt. Chờ người dùng tự cấp Google OAuth và lưu Calendar ID;
+chưa xác nhận tạo/đổi/hủy trên Google thật. Hướng dẫn: `docs/google-calendar-live.md`.
+
+VERIFIED 2026-12-08: khởi động lại ATS/n8n và các dependency local; health HTTP
+200, bridge/HMAC/ACK/sai chữ ký đạt. Gia hạn token ATS cùng scope do token cũ hết
+hạn; không thay Google credential. Đã chuẩn bị helper kiểm thử live có guard
+fixture/CSRF/UUID và lưu bằng chứng an toàn. Chờ chủ tài khoản nhập Client ID,
+cấp OAuth và Calendar ID lịch thử; Google tạo/đổi/hủy vẫn NOT TESTED.
+
+- VERIFIED: người dùng duyệt gói Google Calendar và CV cần kiểm tra với CV giả.
+  Giữ stack, các kiểm soát AppSec và workflow cố định; không dùng multi-agent.
+- VERIFIED: hai migration mới 0015/0016; không sửa 0001–0014. Chỉ DB thử cô lập
+  được migrate; không triển khai production hoặc gửi dữ liệu ra Google thật.
+- VERIFIED: quyền 8 API mới được đưa vào đủ 9 principal của ma trận bắt buộc;
+  nhóm API lịch/CV/privacy 59 ca đạt. 10 Node contract, 182 Vitest, 19 Playwright,
+  lint/typecheck/build và npm audit 0 vulnerabilities đạt. 12 OCR thật và CLI
+  FakeLLM 300/300 trên Linux không mạng đạt, không đồng nhất với chất lượng AI thật.
+- VERIFIED: toàn bộ backend trên mã cuối **2349 passed, 12 skipped** trong
+  970,63 giây. Cả 12 ca skip do thiếu Tesseract trên Windows đã đạt trong Linux;
+  1 deprecation warning Starlette/httpx hiện hữu được giữ nguyên.
+- VERIFIED: n8n 2.49.7 cô lập nạp/publish đủ năm workflow; W3 HMAC/ACK/sai chữ
+  ký/timestamp cũ đạt. Bản demo có 2 CV cần kiểm tra và lịch Google mô phỏng.
+- NOT TESTED: Google OAuth/tài khoản thật, LLM/SMTP/Telegram bên ngoài, tải
+  production và CI/review độc lập. Chưa merge/push. Contract/spec và danh sách
+  file, lệnh, bằng chứng ở `docs/releases/upgrade-cv-review-calendar-2026-12-06.md`.
+
+## AppSec Phase 2 · 2026-12-06 · review
+
+- VERIFIED: khắc phục H1–H3, M1, L1 trong phạm vi người dùng duyệt; giữ nguyên
+  migration đã áp dụng. Không đổi trạng thái các task đã merge.
+- VERIFIED: frontend lint/typecheck/build, 173 Vitest, audit 0 vulnerabilities;
+  backend Ruff/mypy, nhóm hồi quy và 12 ca OCR trên Linux đạt; n8n 2.49.7 chạy
+  bốn workflow cô lập với Telegram giả và kiểm HMAC/ACK/replay đạt.
+- VERIFIED: backend toàn bộ 2244 passed/12 skipped (745,24 giây); 12 ca skip
+  OCR trên Windows đều đạt khi chạy riêng trên Linux. Chi tiết và danh sách file:
+  `docs/security/remediation-2026-12-06.md`. Chưa review/merge thay đổi này.
 
 ## T34 · 2026-11-25 · Hồi quy kiểm thử webhook n8n
 

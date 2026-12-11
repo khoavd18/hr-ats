@@ -4,8 +4,12 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar, runtime_checkable
 from urllib.parse import urlsplit
@@ -57,6 +61,43 @@ class LLMClient(Protocol):
 
 
 @dataclass(frozen=True)
+class LLMUsageRecord:
+    """Metadata-only telemetry for a single provider attempt; zero prompt or CV data."""
+
+    provider: str
+    model: str
+    outcome: str
+    duration_ms: float
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class _UsageCollector:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.records: list[LLMUsageRecord] = []
+
+    def add(self, record: LLMUsageRecord) -> None:
+        with self._lock:
+            self.records.append(record)
+
+
+_active_usage_collector: ContextVar[_UsageCollector | None] = ContextVar(
+    "hr_ats_llm_usage_collector", default=None
+)
+
+
+@contextmanager
+def capture_llm_usage() -> Iterator[list[LLMUsageRecord]]:
+    collector = _UsageCollector()
+    token = _active_usage_collector.set(collector)
+    try:
+        yield collector.records
+    finally:
+        _active_usage_collector.reset(token)
+
+
+@dataclass(frozen=True)
 class _Completion:
     data: Any = field(repr=False)
     input_tokens: int | None = None
@@ -78,18 +119,43 @@ class _BaseLLM:
         completion: _Completion | None = None,
         **metadata: int,
     ) -> None:
+        duration_ms = round((time.perf_counter() - start) * 1000, 3)
+        input_tokens = completion.input_tokens if completion else None
+        output_tokens = completion.output_tokens if completion else None
+        collector = _active_usage_collector.get()
+        if collector is not None:
+            collector.add(
+                LLMUsageRecord(
+                    provider=self.provider,
+                    model=self.model,
+                    outcome=outcome,
+                    duration_ms=duration_ms,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                )
+            )
         logger.info(
             "LLM request",
             extra={
                 "provider": self.provider,
                 "model": self.model,
-                "input_tokens": completion.input_tokens if completion else None,
-                "output_tokens": completion.output_tokens if completion else None,
-                "duration_ms": round((time.perf_counter() - start) * 1000, 3),
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "duration_ms": duration_ms,
                 "outcome": outcome,
                 **metadata,
             },
         )
+
+    _attempt_tls = threading.local()
+
+    def _mark_attempt_start(self, value: float | None) -> None:
+        self._attempt_tls.start = value
+
+    def _consume_attempt_start(self, fallback: float) -> float:
+        value = getattr(self._attempt_tls, "start", None)
+        self._attempt_tls.start = None
+        return value if isinstance(value, float) else fallback
 
     def complete_json(
         self,
@@ -104,18 +170,23 @@ class _BaseLLM:
         request_system = system
         for attempt in range(2):
             start = time.perf_counter()
+            self._mark_attempt_start(None)
             try:
                 completion = self._generate(request_system, user, schema, temperature)
             except LLMError:
-                self._metadata("provider_error", start, validation_attempt=attempt + 1)
+                attempt_start = self._consume_attempt_start(start)
+                self._metadata("provider_error", attempt_start, validation_attempt=attempt + 1)
                 raise
+            attempt_start = self._consume_attempt_start(start)
             try:
                 if isinstance(completion.data, str):
                     result = schema.model_validate_json(completion.data, strict=True)
                 else:
                     result = schema.model_validate(completion.data, strict=True)
             except ValidationError as exc:
-                self._metadata("invalid_output", start, completion, validation_attempt=attempt + 1)
+                self._metadata(
+                    "invalid_output", attempt_start, completion, validation_attempt=attempt + 1
+                )
                 # Error messages, locations, input and context can all echo provider/CV text.
                 # Send only Pydantic error codes, never the rejected output or raw exception.
                 codes = [
@@ -131,7 +202,7 @@ class _BaseLLM:
                     + ". Hãy trả lại JSON đúng schema, không thêm trường hoặc bình luận."
                 )
             else:
-                self._metadata("ok", start, completion, validation_attempt=attempt + 1)
+                self._metadata("ok", attempt_start, completion, validation_attempt=attempt + 1)
                 return result
         raise LLMValidationError() from None
 
@@ -200,11 +271,15 @@ class FakeLLM(_BaseLLM):
     def _generate(
         self, system: str, user: str, schema: type[BaseModel], temperature: float
     ) -> _Completion:
+        from hr_ats_ai.report_narrative import ReportNarrativeOutput, _expected_sentences
+
         try:
             payload = json.loads(user)
             if not isinstance(payload, dict):
                 raise ValueError
-            if schema is ScoreOutput:
+            if schema is ReportNarrativeOutput:
+                data: dict[str, Any] = {"text": " ".join(_expected_sentences(payload["snapshot"]))}
+            elif schema is ScoreOutput:
                 text = payload["anonymized_text"]
                 criteria = []
                 for kind, key in (("must", "must_have"), ("nice", "nice_to_have")):
@@ -287,6 +362,7 @@ class _HTTPLLM(_BaseLLM):
     def _post(self, url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
         for attempt in range(3):
             start = time.perf_counter()
+            self._mark_attempt_start(start)
             retry_outcome = "retry_network"
             try:
                 # Each invocation owns and closes its client, including error/retry paths.

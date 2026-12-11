@@ -42,6 +42,43 @@ class ChangePasswordInput(InputModel):
     new_password: Password
 
 
+class ForgotPasswordInput(EmailInput):
+    pass
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str
+
+
+class ResetPasswordInput(InputModel):
+    token: SecretStr = Field(min_length=20, max_length=256)
+    new_password: Password
+
+
+class AdminResetPasswordInput(InputModel):
+    new_password: Password
+
+
+class UserSessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    device_label: str
+    ip_address: str | None
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    is_current: bool = False
+
+
+class UserSessionList(BaseModel):
+    items: list[UserSessionResponse]
+
+
+class RevokeOthersResponse(BaseModel):
+    revoked_count: int
+
+
 class UserCreate(EmailInput):
     full_name: str = Field(min_length=1, max_length=200)
     role: UserRole

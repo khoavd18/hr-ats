@@ -32,6 +32,7 @@ from app.services import pipeline
 from app.services.activity import log_activity
 from app.services.applications import accessible_job, eligible_candidate
 from app.services.audit import record_audit
+from app.services.calendar_sync import queue_calendar
 from app.services.integration_events import queue_notification
 from app.services.ranking import visible_applications
 
@@ -110,6 +111,7 @@ def create_interview(
         row = Interview(application_id=application.id, **body.model_dump())
         session.add(row)
         session.flush()
+        queue_calendar(session, row)
         log_activity(
             session,
             type=ActivityType.interview_scheduled,
@@ -131,9 +133,12 @@ def patch_interview(
     with session.begin_nested():
         row = _locked_record(session, actor, Interview, interview_id)
         old_time = row.scheduled_at
+        old_calendar = (row.scheduled_at, row.duration_minutes, row.round)
         for key, value in body.model_dump(exclude_unset=True).items():
             setattr(row, key, value)
         session.flush()
+        if old_calendar != (row.scheduled_at, row.duration_minutes, row.round):
+            queue_calendar(session, row)
         if row.scheduled_at != old_time and row.result == "pending":
             now = datetime.now(UTC)
             notify_interview(session, row, "interview.scheduled", now, uuid4())
@@ -164,6 +169,7 @@ def cancel_interview(session: Session, actor: User, interview_id: UUID) -> None:
             raise AppError("INTERVIEW_ALREADY_COMPLETED", "Lịch đã có kết quả phỏng vấn.", 409)
         now = datetime.now(UTC)
         row.deleted_at = now
+        queue_calendar(session, row)
         record_audit(
             session,
             actor_id=actor.id,

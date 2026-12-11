@@ -114,3 +114,73 @@ def test_patch_rejects_null_unknown_and_sensitive_fields(client, account, body):
     response = client.patch(f"/api/v1/users/{account.id}", json=body, headers=csrf_headers(client))
     assert response.status_code == 422
     assert "forbidden" not in response.text
+
+
+def test_admin_reset_user_password_revokes_sessions_unlocks_and_audits(
+    client, account, recruiter, db_session, caplog
+):
+    from datetime import timedelta
+
+    from app.core import security
+    from app.models.activity import AuditLog
+
+    assert sign_in(client, recruiter.email).status_code == 200
+    recruiter_cookies = dict(client.cookies)
+    recruiter.failed_login_attempts = 5
+    recruiter.locked_until = security.utcnow() + timedelta(minutes=15)
+    db_session.commit()
+
+    client.cookies.clear()
+    assert sign_in(client).status_code == 200
+    new_pw = "synthetic-admin-reset-pw-123"
+
+    # Admin cannot reset own password through admin endpoint.
+    self_reset = client.post(
+        f"/api/v1/users/{account.id}/reset-password",
+        json={"new_password": new_pw},
+        headers=csrf_headers(client),
+    )
+    assert self_reset.status_code == 409
+    assert self_reset.json()["error"]["code"] == "SELF_PASSWORD_RESET"
+
+    # Resetting recruiter succeeds, unlocks account, revokes sessions, logs audit.
+    reset_resp = client.post(
+        f"/api/v1/users/{recruiter.id}/reset-password",
+        json={"new_password": new_pw},
+        headers=csrf_headers(client),
+    )
+    assert reset_resp.status_code == 204
+    assert new_pw not in caplog.text
+
+    db_session.refresh(recruiter)
+    assert recruiter.failed_login_attempts == 0
+    assert recruiter.locked_until is None
+
+    audit = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "user.password_reset",
+            AuditLog.entity == "user",
+            AuditLog.entity_id == recruiter.id,
+        )
+    )
+    assert audit is not None and audit.actor_id == account.id
+
+    # Old session and old password are invalid; new password logs in.
+    client.cookies.clear()
+    client.cookies.update(recruiter_cookies)
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert sign_in(client, recruiter.email, PASSWORD).status_code == 401
+    assert sign_in(client, recruiter.email, new_pw).status_code == 200
+
+
+@pytest.mark.parametrize("role", [UserRole.recruiter, UserRole.lead])
+def test_non_admin_cannot_reset_user_password(client, recruiter, db_session, role):
+    recruiter.role = role
+    db_session.commit()
+    sign_in(client, recruiter.email)
+    resp = client.post(
+        f"/api/v1/users/{uuid4()}/reset-password",
+        json={"new_password": "synthetic-admin-reset-pw-123"},
+        headers=csrf_headers(client),
+    )
+    assert resp.status_code == 403

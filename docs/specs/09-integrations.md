@@ -8,7 +8,7 @@
 - UNKNOWN: Gmail cá nhân hay Google Workspace, nguồn CV thật và đích Zalo
   khi triển khai. Danh sách sự kiện nghiệp vụ yêu cầu gồm `cv.scored`,
   `application.stage_changed`, `interview.scheduled`, `interview.cancelled`,
-  `task.overdue` và `report.daily_ready`.
+  `task.overdue` và `report.approved` (T45 thay `report.daily_ready` cũ).
 - VERIFIED: hướng dẫn n8n cho phép dùng Community Edition self-host cho
   workflow nội bộ. Việc host n8n như một dịch vụ hoặc cho khách ngoài tổ
   chức tạo hay cấu hình workflow cần giấy phép thương mại. Cần xác nhận
@@ -63,14 +63,22 @@ Nodes n8n kiểm HMAC bằng credential mã hóa và từ chối chữ ký sai h
 timestamp cũ. Chỉ gửi nội dung theo template. Chi tiết import, Data
 Table và credential ở [automation/n8n](../../automation/n8n/README.md).
 
-## T40 · Báo cáo hằng ngày qua Telegram
+## T40/T45 · W4 gửi báo cáo đã được quản lý duyệt
 
-W4 dùng lịch Celery 18:00 giờ Việt Nam và dùng chung số liệu tổng hợp của
-báo cáo ATS. `report.daily_ready` gửi một lần mỗi ngày khi bật, gồm ngày,
-số CV mới, số lịch phỏng vấn và số nhận việc. Tin nhắn ghi rõ số liệu tham
-khảo theo định nghĩa hiện tại và gắn link **Báo cáo** trong ATS. Số lượt lịch
-phỏng vấn không xác nhận phỏng vấn đã diễn ra. Báo cáo định kỳ qua email
-vẫn theo lịch hiện tại.
+VERIFIED: T45 thay W4 tự gửi ngày trước đây. Lịch 18:00 ngày/08:30 thứ Hai
+chỉ tạo nháp trong ATS. Quản lý kiểm tra số liệu/nhận xét, chọn Telegram và
+xác nhận duyệt. Cùng endpoint `/webhook/hr-ats/daily-report` nhận cả bản ngày
+và tuần, sự kiện `report.approved` chỉ có `data: {report_id,revision}`; event
+`report.daily_ready` cũ bị từ chối.
+
+Sau HMAC, node **Send Approved HR ATS Report** dùng token `reports:deliver`
+để claim đúng event/revision, lấy nội dung đã chốt rồi mới gọi Telegram.
+Receipt ghi `sent` và message ID, hoặc `failed`/`uncertain`. Bản đã sent chỉ
+ACK khi giao lặp; trạng thái đang gửi/không chắc chắn không tự gọi Telegram
+lần nữa. Bản thất bại xác định được quản lý thử lại trong ATS. W4 dùng trạng
+thái delivery trong ATS, không Data Table của các workflow thông báo khác.
+Số liệu giữ nhãn KPI draft; số lịch phỏng vấn không chứng minh đã diễn ra.
+Chi tiết approval, quyền và giới hạn gửi trùng: [spec 11](11-ai-report-approval.md).
 
 ## Token và ranh giới dữ liệu
 
@@ -85,6 +93,8 @@ Token dịch vụ và khóa HMAC phục vụ hai chiều xác thực riêng.
 | `tasks:create` | `POST /api/v1/integrations/tasks` | Tạo việc và trả ID của việc vừa tạo |
 | `reports:summary` | `GET /api/v1/integrations/reports/summary` | Đọc số liệu tổng hợp |
 | `cv:upload` | `POST /api/v1/integrations/cv-files` | Dành cho T42, trả 403 đến khi có duyệt và luồng consent |
+| `calendar:sync` | `GET /api/v1/integrations/calendar/interviews/{id}`, `POST …/{id}/receipt` | T41: chiếu lịch tối thiểu và xác nhận đồng bộ, kiểm quyền Job hiện hành |
+| `reports:deliver` | `POST /api/v1/integrations/reports/{id}/claim`, `POST …/{id}/receipt` | T45: chỉ lấy/ghi nhận bản đã duyệt, bảo trợ phải là quản lý đang hoạt động |
 
 Người vận hành cấp và thu hồi token trên máy chủ bằng
 `uv run python -m app.scripts.integration_token` tại `src/backend/`.
@@ -93,12 +103,42 @@ Lệnh `issue` nhận `--sponsor <user_uuid>`, một hoặc nhiều `--scope` v�
 ID thu hồi được ghi riêng qua stderr. Lệnh `revoke <token_id>` thu hồi
 ngay cho các request sau đó. Giới hạn mặc định 30 request/phút/token.
 
-n8n có thể gửi thông báo nội bộ và xuất số liệu tổng hợp đã duyệt. Payload
+n8n có thể gửi thông báo nội bộ và xuất số liệu tổng hợp đã duyệt. Scope
+`reports:summary` không thay quyền `reports:deliver`; token gửi báo cáo không
+được xem nháp, duyệt, sửa nội dung hay chọn đích. Payload
 chỉ dùng trường có trong schema của sự kiện. CV, tên ứng viên, email,
 điện thoại, ghi chú tự do và ID ứng viên trực tiếp không đi vào webhook
 hay nhật ký gửi. Link hồ sơ phải đi qua xác thực, phân quyền trong ATS.
 n8n không trực tiếp truy cập DB ATS, đổi stage, gửi email từ chối, gửi
-offer, xóa hồ sơ hoặc tự quyết định loại ứng viên. T41–T43 cần duyệt riêng.
+offer, xóa hồ sơ hoặc tự quyết định loại ứng viên. T41 đã được duyệt bên dưới;
+T42–T43 vẫn cần duyệt riêng.
+
+## T41 · Google Calendar W3
+
+VERIFIED: người dùng duyệt T41 với Google Calendar và dữ liệu giả ngày
+2026-12-06. ASSUMED: đồng bộ một chiều vào một lịch riêng cho ATS. Credential
+OAuth Google và token dịch vụ được lưu mã hóa trong n8n, không đưa ra trình duyệt ATS.
+
+- Tạo/đổi giờ, thời lượng, vòng/hủy lịch tăng `interviews.calendar_revision`
+  và ghi `interview.calendar_changed` cùng transaction. Payload chỉ có
+  `interview_id` và `revision`; W2 Telegram giữ hợp đồng hiện tại.
+- W3 tại `/webhook/hr-ats/calendar` kiểm HMAC rồi đọc trạng thái mới nhất qua
+  token `calendar:sync`. Đầu ra gồm UUID, revision, vòng, start/end, cờ hủy và
+  đường dẫn hồ sơ. Không có tên/email/CV/ghi chú/người phỏng vấn tự do.
+- ID Google là `ats` + UUID lịch bỏ dấu gạch. Node chỉ sửa sự kiện có private
+  metadata ATS đúng ID; dùng revision và `If-Match` ETag, xử lý 409/412 bằng đọc
+  lại. Hủy 404/410 là thành công. Google không tự gửi thư mời; `sendUpdates=none`,
+  không có `attendees`. Danh sách người phỏng vấn và thư có xác nhận vẫn ở ATS.
+- Có thể bật tạo Meet trong credential. Khi Meet còn pending, thử lại cùng ID;
+  không tạo một sự kiện khác. Callback chỉ nhận URL Meet đúng mẫu, đúng ID giao
+  và revision hiện hành; bản cũ không đánh dấu phiên bản mới là đã đồng bộ.
+- HR xem trạng thái/link Meet và gửi lại trong hồ sơ; admin bật/tắt/gửi thử ở
+  Cài đặt → Tích hợp. HTTP timeout riêng W3 là 30 giây; retry giữ ID giao cũ.
+
+Triển khai và credential: [n8n README](../../automation/n8n/README.md).
+Nguồn: [Google Events insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert),
+[conditional modification](https://developers.google.com/workspace/calendar/api/guides/version-resources).
+Google thật và tài khoản công ty: NOT TESTED cho tới khi vận hành cấu hình và chạy thử.
 
 ## W5 hiện tại · Nhắc việc quá hạn qua n8n
 
@@ -108,7 +148,10 @@ tối đa một bản nhắc cho tài khoản đã chọn. Nguồn đếm là m�
 của tài khoản đang hoạt động, với quyền Job hiện hành tại lúc chụp số đếm.
 Chỉ đếm việc `todo` hoặc `doing` có `due_at` trước lúc chạy. Số 0 bỏ qua.
 
-## Webhook
+## Webhook T34 cũ · Nhắc việc cá nhân
+
+Mục này chỉ áp dụng nhánh Header Auth T34. W4 T45 dùng HMAC và claim/receipt
+như phần trên; không dùng payload hoặc quy tắc gửi lại của nhánh này.
 
 Workflow local dùng **Production URL** và Header Auth `X-HR-ATS-Key`.
 Celery POST đúng bốn trường sau.

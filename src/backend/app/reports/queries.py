@@ -17,11 +17,13 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.permissions import ResourceScope, authorize
+from app.email.sources import INBOUND_CHANNELS
 from app.models import (
     Activity,
     AiFeedback,
     Application,
     CvFile,
+    InboundEmail,
     Interview,
     Job,
     JobMember,
@@ -36,9 +38,12 @@ from app.schemas.reports import (
     AgreementMetric,
     DailyCVs,
     FunnelStage,
+    InboundSourceBucket,
     InterviewMetric,
     MedianMetric,
     Metrics,
+    RejectionCode,
+    RejectionReasonBucket,
     ReportInput,
     ReportPeriod,
     RevenueMetric,
@@ -513,3 +518,83 @@ def complete_metrics(metrics: Metrics) -> Metrics:
     }
     metrics.activities = {kind: metrics.activities.get(kind, 0) for kind in ActivityType}
     return metrics
+
+
+REJECTION_CODES: tuple[RejectionCode, ...] = (
+    "missing_skills",
+    "missing_experience",
+    "salary_mismatch",
+    "no_response",
+    "hiring_unit_declined",
+    "other",
+)
+
+
+def rejection_reasons(
+    session: Session, start: datetime, end: datetime, filters: Filters
+) -> tuple[int, int, list[RejectionReasonBucket]]:
+    """Draft distribution of rejected applications entering rejected stage in [start, end)."""
+    base = _scope(
+        select(
+            Application.rejected_reason_code.label("code"),
+            func.count(Application.id).label("count"),
+        ).select_from(Application),
+        Application.owner_id,
+        Application.job_id,
+        filters,
+    ).where(
+        Application.deleted_at.is_(None),
+        Application.stage == ApplicationStage.rejected,
+        _period(Application.stage_entered_at, start, end),
+    )
+    rows = session.execute(base.group_by(Application.rejected_reason_code)).all()
+    counts: dict[str | None, int] = {row[0]: int(row[1] or 0) for row in rows}
+    unclassified = counts.get(None, 0)
+    total = sum(counts.values())
+    items = [
+        RejectionReasonBucket(
+            code=code,
+            count=counts.get(code, 0),
+            share=round(counts.get(code, 0) / total, 4) if total > 0 else None,
+        )
+        for code in REJECTION_CODES
+    ]
+    return total, unclassified, items
+
+
+def inbound_sources(
+    session: Session, actor: User, start: datetime, end: datetime
+) -> tuple[int, int, list[InboundSourceBucket]]:
+    """Draft mailbox-wide breakdown of non-deleted inbound emails by detected channel."""
+    authorize(actor, "mailbox.view")
+    rows = session.execute(
+        select(
+            InboundEmail.channel,
+            func.count().filter(InboundEmail.status == "processed").label("processed"),
+            func.count().filter(InboundEmail.status == "ignored").label("ignored"),
+        )
+        .where(
+            InboundEmail.deleted_at.is_(None),
+            _period(InboundEmail.received_at, start, end),
+        )
+        .group_by(InboundEmail.channel)
+    ).all()
+    by_channel: dict[str, tuple[int, int]] = {
+        row[0]: (int(row[1] or 0), int(row[2] or 0)) for row in rows
+    }
+    total_processed = sum(pair[0] for pair in by_channel.values())
+    total_ignored = sum(pair[1] for pair in by_channel.values())
+    items = [
+        InboundSourceBucket(
+            channel=channel,
+            processed=by_channel.get(channel, (0, 0))[0],
+            ignored=by_channel.get(channel, (0, 0))[1],
+            share=(
+                round(by_channel.get(channel, (0, 0))[0] / total_processed, 4)
+                if total_processed > 0
+                else None
+            ),
+        )
+        for channel in INBOUND_CHANNELS
+    ]
+    return total_processed, total_ignored, items

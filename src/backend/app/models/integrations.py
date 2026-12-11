@@ -23,8 +23,10 @@ class IntegrationToken(Base):
     __tablename__ = "integration_tokens"
     __table_args__ = (
         CheckConstraint(
-            "cardinality(scopes) BETWEEN 1 AND 3 AND "
-            "scopes <@ ARRAY['tasks:create', 'reports:summary', 'cv:upload']::varchar[] "
+            "cardinality(scopes) BETWEEN 1 AND 5 AND "
+            "scopes <@ ARRAY['tasks:create', 'reports:summary', 'cv:upload', "
+            "'calendar:sync', 'reports:deliver']"
+            "::varchar[] "
             "AND array_position(scopes, NULL::varchar) IS NULL",
             name="ck_integration_token_scopes",
         ),

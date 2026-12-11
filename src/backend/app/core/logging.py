@@ -36,6 +36,10 @@ SENSITIVE_KEYS = {
     "address",
     "phone_number",
     "date_of_birth",
+    "args",
+    "argsrepr",
+    "kwargs",
+    "kwargsrepr",
 }
 SENSITIVE_SUFFIXES = (
     "_text",
