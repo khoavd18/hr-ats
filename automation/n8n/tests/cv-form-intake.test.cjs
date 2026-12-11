@@ -99,4 +99,34 @@ test("submitFormCv rejects non-HTTPS non-loopback ATS origin", async () => {
     }),
     /INVALID_ATS_ORIGIN/,
   );
+
+  // Operator-pinned credential consentVersion/sourceForm override untrusted submission fields.
+  let pinnedForm = null;
+  await submitFormCv(
+    { ...VALID_META, consent_version: "untrusted-v99", source_form: "spoofed" },
+    SAMPLE_PDF,
+    "synthetic.pdf",
+    "application/pdf",
+    {
+      origin: "https://ats.example.invalid",
+      token: "synthetic-cv-token",
+      consentVersion: "approved-v2",
+      sourceForm: "tally-official",
+    },
+    {
+      fetchImpl: async (_url, init) => {
+        pinnedForm = init.body;
+        return {
+          ok: true,
+          json: async () => ({
+            cv_file_id: "44444444-4444-4444-8444-444444444444",
+            status: "pending",
+            deduplicated: false,
+          }),
+        };
+      },
+    },
+  );
+  assert.equal(pinnedForm.get("consent_version"), "approved-v2");
+  assert.equal(pinnedForm.get("source_form"), "tally-official");
 });

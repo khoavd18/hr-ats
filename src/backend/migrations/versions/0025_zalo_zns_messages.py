@@ -81,16 +81,28 @@ def upgrade() -> None:
             name="ck_zalo_messages_template_data",
         ),
         sa.CheckConstraint(
-            "status IN ('draft', 'queued', 'sent', 'failed', 'cancelled')",
+            "status IN ('draft', 'queued', 'sending', 'sent', 'failed', 'cancelled')",
             name="ck_zalo_messages_status",
+        ),
+        sa.CheckConstraint(
+            "status NOT IN ('queued', 'sending', 'sent') "
+            "OR (confirmed_by IS NOT NULL AND confirmed_at IS NOT NULL)",
+            name="ck_zalo_messages_confirmed",
         ),
     )
     op.create_index("ix_zalo_messages_application_id", "zalo_messages", ["application_id"])
     op.create_index("ix_zalo_messages_template_id", "zalo_messages", ["template_id"])
     op.create_index("ix_zalo_messages_created_by", "zalo_messages", ["created_by"])
+    op.create_index(
+        "ix_zalo_messages_rate_window",
+        "zalo_messages",
+        ["status", "sent_at", "updated_at"],
+        postgresql_where=sa.text("status IN ('sent', 'sending')"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index("ix_zalo_messages_rate_window", table_name="zalo_messages")
     op.drop_index("ix_zalo_messages_created_by", table_name="zalo_messages")
     op.drop_index("ix_zalo_messages_template_id", table_name="zalo_messages")
     op.drop_index("ix_zalo_messages_application_id", table_name="zalo_messages")

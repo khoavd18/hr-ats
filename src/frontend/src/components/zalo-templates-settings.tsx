@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ZaloTemplate } from "@/components/zalo-compose";
 import { t } from "@/i18n/vi";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 const PURPOSES = [
   "cv_received",
@@ -76,6 +76,8 @@ export function ZaloTemplatesSettings() {
         onSubmit={(event) => {
           event.preventDefault();
           setCreated(false);
+          create.reset();
+          toggle.reset();
           create.mutate();
         }}
       >
@@ -114,7 +116,8 @@ export function ZaloTemplatesSettings() {
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t("zaloTemplates.paramKeys")}</span>
           <Input
-            maxLength={500}
+            maxLength={1299}
+            placeholder={t("zaloTemplates.paramKeysPlaceholder")}
             value={paramKeys}
             onChange={(event) => setParamKeys(event.target.value)}
           />
@@ -130,7 +133,9 @@ export function ZaloTemplatesSettings() {
           )}
           {(create.error || toggle.error) && (
             <p role="alert" className="text-sm text-destructive">
-              {(create.error ?? toggle.error)?.message}
+              {(create.error ?? toggle.error) instanceof ApiError
+                ? (create.error ?? toggle.error)?.message
+                : t("api.unknown")}
             </p>
           )}
         </div>
@@ -171,7 +176,11 @@ export function ZaloTemplatesSettings() {
                   size="sm"
                   variant="outline"
                   disabled={toggle.isPending}
-                  onClick={() => toggle.mutate({ id: item.id, is_active: !item.is_active })}
+                  onClick={() => {
+                    create.reset();
+                    toggle.reset();
+                    toggle.mutate({ id: item.id, is_active: !item.is_active });
+                  }}
                 >
                   {t(item.is_active ? "zaloTemplates.deactivate" : "zaloTemplates.activate")}
                 </Button>

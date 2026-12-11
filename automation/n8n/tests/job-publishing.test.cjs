@@ -99,6 +99,10 @@ test("normalizeSnapshot strips unexpected internal fields and sanitizePublicHttp
   assert.equal(sanitizePublicHttpsUrl("http://careers.example.invalid/jobs/1"), null);
   assert.equal(sanitizePublicHttpsUrl("javascript:alert(1)"), null);
   assert.equal(sanitizePublicHttpsUrl("https://127.0.0.1/internal"), null);
+  assert.equal(sanitizePublicHttpsUrl("https://sub.localhost/jobs/1"), null);
+  assert.equal(sanitizePublicHttpsUrl("https://127.0.0.1\\.example.invalid/jobs/1"), null);
+  assert.equal(sanitizePublicHttpsUrl("https://0177.0.0.1/jobs/1"), null);
+  assert.equal(sanitizePublicHttpsUrl("https://boards.example.invalid:0/jobs/1"), null);
   assert.equal(sanitizePublicHttpsUrl("https://user:pass@careers.example.invalid/jobs/1"), null);
 
   const failedReceipt = buildReceipt(EVENT_ID, clean, {

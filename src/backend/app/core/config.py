@@ -174,6 +174,12 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "EMAIL_OAUTH_TENANT_ID must be common, organizations, consumers, UUID or domain"
                 )
+        if {self.smtp_auth_mode, self.imap_auth_mode} == {"google_oauth2", "microsoft_oauth2"}:
+            raise ValueError(
+                "SMTP_AUTH_MODE and IMAP_AUTH_MODE cannot mix google_oauth2 and microsoft_oauth2"
+            )
+        if self.app_env == "prod" and self.smtp_auth_mode != "password" and not self.smtp_tls:
+            raise ValueError("SMTP_TLS must be true in prod when SMTP_AUTH_MODE uses OAuth2")
         return self
 
     @field_validator("storage_local_dir")

@@ -80,6 +80,7 @@ export function JobPublicationsCard({ jobId, jobStatus }: { jobId: string; jobSt
           type="button"
           size="sm"
           variant="outline"
+          aria-expanded={open}
           onClick={() => {
             setNotice(null);
             setOpen((value) => !value);

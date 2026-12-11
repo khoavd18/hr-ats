@@ -1,4 +1,4 @@
-import ipaddress
+import re
 from datetime import date, datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -16,6 +16,13 @@ ReceiptStatus = Literal["published", "unpublished", "failed"]
 Revision = Annotated[int, Field(strict=True, ge=1, le=2147483647)]
 
 
+_PUBLIC_DOMAIN_RE = re.compile(
+    r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+    r"(?:[a-z]{2,63}|xn--[a-z0-9](?:[a-z0-9-]{0,57}[a-z0-9])?)$",
+    re.ASCII,
+)
+
+
 def _validate_https_public_url(value: str | None) -> str | None:
     if value is None:
         return None
@@ -23,26 +30,29 @@ def _validate_https_public_url(value: str | None) -> str | None:
         not value
         or len(value) > 500
         or not value.isascii()
+        or "\\" in value
         or any(ord(ch) <= 32 or ord(ch) == 127 for ch in value)
     ):
         raise ValueError("URL phải là liên kết HTTPS hợp lệ.")
     parts = urlsplit(value)
+    try:
+        port = parts.port
+    except ValueError:
+        raise ValueError("URL phải là liên kết HTTPS hợp lệ.") from None
     host = (parts.hostname or "").rstrip(".").lower()
     if (
         parts.scheme != "https"
+        or port == 0
         or parts.username is not None
         or parts.password is not None
         or not host
-        or "." not in host
-        or host.endswith(".local")
-        or host.endswith(".internal")
+        or len(host) > 253
+        or host == "localhost"
+        or host.endswith((".localhost", ".local", ".internal"))
+        or _PUBLIC_DOMAIN_RE.fullmatch(host) is None
     ):
         raise ValueError("URL phải là liên kết HTTPS công khai.")
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return value
-    raise ValueError("URL không được dùng địa chỉ IP trực tiếp.")
+    return value
 
 
 def _validate_external_id(value: str | None) -> str | None:

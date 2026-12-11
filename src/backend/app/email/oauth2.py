@@ -6,7 +6,9 @@ refresh tokens, access tokens, and raw upstream error bodies are never logged or
 """
 
 import hashlib
+import json
 import logging
+from time import monotonic
 from typing import Any, Literal
 
 import httpx
@@ -26,6 +28,7 @@ MICROSOFT_SCOPE = (
 )
 SEAL_PURPOSE = "hr-ats:email-oauth"
 TOKEN_TIMEOUT_SECONDS = 10.0
+MAX_TOKEN_RESPONSE_BYTES = 65_536
 MIN_CACHE_TTL_SECONDS = 30
 MAX_CACHE_TTL_SECONDS = 3300
 MAX_ACCESS_TOKEN_LENGTH = 8192
@@ -158,6 +161,7 @@ def get_access_token(
     if provider == "microsoft_oauth2":
         form["scope"] = MICROSOFT_SCOPE
 
+    deadline = monotonic() + TOKEN_TIMEOUT_SECONDS
     try:
         with httpx.Client(
             timeout=TOKEN_TIMEOUT_SECONDS,
@@ -165,21 +169,38 @@ def get_access_token(
             trust_env=False,
             transport=transport,
         ) as client:
-            response = client.post(url, data=form, headers={"Accept": "application/json"})
-    except httpx.HTTPError:
+            with client.stream(
+                "POST",
+                url,
+                data=form,
+                headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+            ) as response:
+                if response.status_code != 200:
+                    logger.warning(
+                        "Email OAuth2 token endpoint rejected refresh",
+                        extra={"provider": provider, "status": response.status_code},
+                    )
+                    raise OAuth2TokenError("EMAIL_OAUTH_FAILED")
+                raw_body = bytearray()
+                if response.is_stream_consumed:
+                    if len(response.content) > MAX_TOKEN_RESPONSE_BYTES:
+                        raise OAuth2TokenError("EMAIL_OAUTH_FAILED")
+                    raw_body.extend(response.content)
+                else:
+                    for chunk in response.iter_raw():
+                        if (
+                            len(raw_body) + len(chunk) > MAX_TOKEN_RESPONSE_BYTES
+                            or monotonic() > deadline
+                        ):
+                            raise OAuth2TokenError("EMAIL_OAUTH_FAILED")
+                        raw_body.extend(chunk)
+    except (httpx.HTTPError, httpx.StreamError):
         logger.warning("Email OAuth2 token endpoint request failed", extra={"provider": provider})
         raise OAuth2TokenError("EMAIL_OAUTH_FAILED") from None
 
-    if response.status_code != 200:
-        logger.warning(
-            "Email OAuth2 token endpoint rejected refresh",
-            extra={"provider": provider, "status": response.status_code},
-        )
-        raise OAuth2TokenError("EMAIL_OAUTH_FAILED")
-
     try:
-        payload = response.json()
-    except ValueError:
+        payload = json.loads(raw_body)
+    except (ValueError, RecursionError):
         raise OAuth2TokenError("EMAIL_OAUTH_FAILED") from None
 
     access_token = payload.get("access_token") if isinstance(payload, dict) else None

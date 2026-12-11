@@ -137,6 +137,7 @@ def request_publish(
         now,
     )
     if event_id is None:
+        session.rollback()
         raise AppError("INTEGRATION_DISABLED", "Chưa bật tích hợp đăng tin tuyển dụng.", 409)
     record_audit(
         session,
@@ -195,6 +196,7 @@ def request_unpublish(
         now,
     )
     if event_id is None:
+        session.rollback()
         raise AppError("INTEGRATION_DISABLED", "Chưa bật tích hợp đăng tin tuyển dụng.", 409)
     record_audit(
         session,

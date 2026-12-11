@@ -32,6 +32,11 @@ def plain_text(html: str) -> str:
 
 def _authenticate_xoauth2(smtp: smtplib.SMTP, settings: Settings) -> None:
     assert settings.smtp_auth_mode != "password"
+    host = settings.smtp_host.strip().lower()
+    if not settings.smtp_tls and (
+        settings.app_env == "prod" or host not in {"localhost", "127.0.0.1", "::1"}
+    ):
+        raise smtplib.SMTPAuthenticationError(530, b"TLS required for XOAUTH2")
     user = settings.smtp_user.strip()
     if not user:
         raise smtplib.SMTPAuthenticationError(535, b"XOAUTH2 authentication failed")

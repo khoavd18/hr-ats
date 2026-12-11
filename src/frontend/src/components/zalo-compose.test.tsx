@@ -98,14 +98,52 @@ it("creates draft, shows preview, and demands ConfirmDialog before POST /send", 
   // Never calls /send automatically when saving a draft.
   expect(api).not.toHaveBeenCalledWith("/zalo/messages/msg-1/send", { method: "POST" });
 
-  await user.click(screen.getByRole("button", { name: t("zalo.send") }));
+  await user.click(screen.getByRole("button", { name: t("zalo.sendTrigger") }));
   expect(screen.getByText(t("zalo.confirmTitle"))).toBeVisible();
   expect(api).not.toHaveBeenCalledWith("/zalo/messages/msg-1/send", { method: "POST" });
 
-  const confirmButtons = screen.getAllByRole("button", { name: t("zalo.send") });
-  await user.click(confirmButtons[confirmButtons.length - 1]);
+  await user.click(screen.getByRole("button", { name: t("zalo.send") }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith("/zalo/messages/msg-1/send", { method: "POST" }),
   );
   expect(screen.getByText(t("zalo.queued"))).toBeVisible();
+});
+
+it("reflects updated candidate phone immediately without stale state", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/zalo/templates") {
+      return {
+        items: [
+          {
+            id: "tpl-uuid-1",
+            template_id: "300001",
+            name: "Mời phỏng vấn giả",
+            purpose: "interview_invite",
+            param_keys: [],
+            is_active: true,
+          },
+        ],
+      };
+    }
+    if (path === "/applications/app-1/zalo-messages") return { enabled: true, items: [] };
+    throw new Error(`Unexpected: ${path}`);
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <ZaloCompose applicationId="app-1" phone="0900000001" hasConsent={true} />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: t("zalo.open") }));
+  await waitFor(() => expect(screen.getByText("0900000001")).toBeVisible());
+  rerender(
+    <QueryClientProvider client={client}>
+      <ZaloCompose applicationId="app-1" phone="0988888777" hasConsent={true} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("0988888777")).toBeVisible();
+  expect(screen.queryByText("0900000001")).toBeNull();
 });

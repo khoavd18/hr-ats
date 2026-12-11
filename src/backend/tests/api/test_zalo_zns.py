@@ -104,6 +104,33 @@ def test_normalize_vn_phone_and_zalo_client_seals_tokens():
     assert "SECRET_ZALO_ACCESS" not in raw_dump
     assert "ROTATED_REFRESH_TOKEN" not in raw_dump
 
+    # Error -124 (expired/invalid cached OA token) triggers one force_refresh retry.
+    zns_calls = 0
+
+    def retry_handler(req: httpx.Request) -> httpx.Response:
+        nonlocal zns_calls
+        if req.url == httpx.URL(zalo_client.ZALO_OAUTH_URL):
+            return httpx.Response(
+                200, json={"access_token": "FRESH_ZALO_ACCESS", "expires_in": 3600}
+            )
+        zns_calls += 1
+        if zns_calls == 1:
+            return httpx.Response(200, json={"error": -124, "message": "Invalid token"})
+        assert req.headers["access_token"] == "FRESH_ZALO_ACCESS"
+        return httpx.Response(200, json={"error": 0, "data": {"msg_id": "zm-10"}})
+
+    retried_id = zalo_client.send_template(
+        settings,
+        phone="0900000123",
+        template_id="ZNS_300001",
+        template_data={"candidate_name": "Ung vien gia"},
+        tracking_id="trk-2",
+        transport=httpx.MockTransport(retry_handler),
+        redis_client=redis,
+    )
+    assert retried_id == "zm-10"
+    assert zns_calls == 2
+
 
 def test_template_crud_rbac_and_duplicate_code(client, db_session, account):
     account.role = UserRole.recruiter
@@ -184,6 +211,18 @@ def test_draft_requires_consent_exact_params_and_valid_phone(client, db_session,
     assert bad_phone.status_code == 422
     assert bad_phone.json()["error"]["code"] == "INVALID_PHONE"
 
+    mismatch_phone = client.post(
+        f"/api/v1/applications/{data.application.id}/zalo-messages",
+        json={
+            "template_id": str(tpl.id),
+            "to_phone": "0911111999",
+            "template_data": {"candidate_name": "A", "time_slot": "09:00"},
+        },
+        headers=headers,
+    )
+    assert mismatch_phone.status_code == 422
+    assert mismatch_phone.json()["error"]["code"] == "PHONE_MISMATCH"
+
     data.candidate.consent_at = None
     db_session.commit()
     no_consent = client.post(
@@ -252,17 +291,25 @@ def test_confirm_send_gated_by_flag_worker_delivery_rate_cap_cancel_and_purge(
         yield db_session
 
     monkeypatch.setattr(zalo_worker, "worker_session", fake_worker_session)
-    send_mock = Mock(return_value="zalo-ext-777")
+    observed_status: list[str] = []
+
+    def fake_send_template(*_a, **_k):
+        db_session.expire_all()
+        observed_status.append(db_session.get_one(ZaloMessage, msg_id).status)
+        return "zalo-ext-777"
+
+    send_mock = Mock(side_effect=fake_send_template)
     monkeypatch.setattr(zalo_client, "send_template", send_mock)
 
     # Stale tracking_id is ignored safely.
     zalo_worker.send_zalo_message(str(msg_id), "wrong-tracking-id", task_args[2])
     send_mock.assert_not_called()
 
-    # Matching tracking_id sends once; replay is a no-op.
+    # Matching tracking_id transitions to 'sending' before outbound HTTP and sends once.
     zalo_worker.send_zalo_message(*task_args)
     zalo_worker.send_zalo_message(*task_args)
     send_mock.assert_called_once()
+    assert observed_status == ["sending"]
 
     row = db_session.get_one(ZaloMessage, msg_id)
     assert row.status == "sent"
@@ -308,7 +355,9 @@ def test_confirm_send_gated_by_flag_worker_delivery_rate_cap_cancel_and_purge(
     db_session.refresh(row)
     assert row.to_phone is None
     assert row.template_data is None
+    assert row.tracking_id is None
     assert row.external_message_id is None
     assert row.error_code is None
+    assert row.scheduled_for is None
     assert row.status == "cancelled"
     assert row.deleted_at is not None
