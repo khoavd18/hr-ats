@@ -43,7 +43,7 @@
 | T39 | done | 2026-11-25 | VERIFIED: W1 chấm hồ sơ, W2 stage/lịch, W5 việc quá hạn. 75 test backend đạt, 3 workflow import được và chạy trên n8n cô lập với Telegram giả, kiểm chữ ký sai, hết hạn và replay. Đã merge PR #3. |
 | T40 | done | 2026-11-25 | VERIFIED: W4 báo cáo Telegram, một snapshot tổng hợp mỗi ngày Việt Nam. Workflow thứ tư đã import và kiểm chữ ký, ACK, replay với Telegram giả. Đã merge PR #3. |
 | T41 | done | 2026-12-11 | VERIFIED: W3 Google Calendar một chiều, revision/ETag, callback có scope/quyền Job, đổi giờ/hủy/thử lại và xử lý freeze hồ sơ. 16 API lịch, 10 Node và toàn bộ 19 E2E đạt; đã merge PR #4 (`e275e35`, CI #48723428924 xanh). Google thật NOT TESTED; xem `docs/go-live-checklist.md`. |
-| T42 | todo | 2026-11-25 | Tuỳ chọn, cần pháp chế và duyệt riêng. |
+| T42 | review | 2026-12-11 | VERIFIED (chờ pháp chế & push/PR/merge): W6 nhận CV từ form ngoài, **tắt mặc định** (`INTEGRATION_CV_INTAKE_ENABLED=false`, trả `403`), migration `0024_cv_form_consent`, bắt buộc `consent_accepted`/`consent_at`/`consent_version`/`consent_note`, chống trùng HMAC `Idempotency-Key` + SHA-256, lan truyền consent qua `process_cv_file`, xoá sạch cột `intake_*` khi purge T29, template n8n W6 (`cv-form-intake.json` + custom node). Form live (Google Form/Tally) NOT TESTED. |
 | T43 | review | 2026-12-11 | VERIFIED (chờ push/PR/merge): W7 đăng tin tuyển dụng thủ công (tắt mặc định), bảng `job_publications` (`0023_job_publications`), scope `jobs:publish`, outbox `job.publication_changed` không PII, receipt kiểm tra `delivery_id`/`revision`/URL HTTPS công khai, n8n W7 (`job-publishing.json` + custom node) và thẻ tải lười `JobPublicationsCard` có `ConfirmDialog` cho `admin`/`lead`. Kênh ngoài live NOT TESTED. |
 | T44 | done | 2026-12-11 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Đã merge PR #4 (`e275e35`, CI #48723428924 xanh). |
 | T45 | done | 2026-12-11 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration 0017, giữ KPI draft. Đã merge PR #4 (`e275e35`, CI #48723428924 xanh: backend 2759 pass/0 skip, frontend 213 pass, n8n 18 pass). |
@@ -54,6 +54,27 @@
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T42 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T42-cv-form-intake`, tách từ `task/T43-job-publishing`, **tắt mặc định** `INTEGRATION_CV_INTAKE_ENABLED=false` — **không bật trên production trước khi pháp chế duyệt** theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP):
+  - Migration `0024_cv_form_consent` thêm 5 cột nullable `intake_consent_at`,
+    `intake_consent_version`, `intake_consent_note`, `intake_source_form`, `intake_idempotency_hash`
+    (partial unique index) trên `cv_files`.
+  - Tham số hoá `app/api/upload_parser.py`, thêm `app/services/form_intake.py`, mở endpoint
+    `POST /api/v1/integrations/cv-files` sau cờ `INTEGRATION_CV_INTAKE_ENABLED` (cả ở
+    `require_scope` lẫn trong service layer; khi tắt vẫn trả `403` và ghi audit từ chối). Audit
+    `integration.cv_uploaded` chỉ ghi metadata (`has_job`, `consent_version`, `deduplicated`).
+  - Trong `app/workers/tasks.py`, lan truyền `consent_at`/`consent_note` sang `Candidate` chỉ khi
+    đã qua `erased_before()` và `save_candidate()` (câu hỏi #117). Xoá sạch 5 cột `intake_*` trong
+    `purge_candidate()` và `erase_unlinked_file()`.
+  - Thêm `HrAtsCvIntake.credentials.js`, `HrAtsCvIntake.node.js`, template
+    `automation/n8n/workflows/cv-form-intake.json` (`active: false`, không lưu execution data) và
+    `automation/n8n/tests/cv-form-intake.test.cjs` (đưa vào `.github/workflows/ci.yml`).
+  - Cập nhật `.env.prod.example`, `docs/specs/12-job-publishing-form-intake.md`, `tasks/T42-cv-form.md`.
+  - Kiểm thử: `ruff`, `mypy` (140 tệp), `test_database`, `test_cv_form_intake`,
+    `test_integration_tokens`, 10 ca `test_permission_matrix` (`service-cv`/`inventory`), 4/4 test
+    `node --test`. NOT TESTED: gửi form live từ Google Form / Tally / n8n Form.
 
 ## T43 · 2026-12-11 · review
 

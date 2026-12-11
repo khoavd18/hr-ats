@@ -331,6 +331,11 @@ def purge_candidate(
                 processing_code=None,
                 parsed_json=null(),
                 error=None,
+                intake_consent_at=None,
+                intake_consent_version=None,
+                intake_consent_note=None,
+                intake_source_form=None,
+                intake_idempotency_hash=None,
             )
         )
         session.execute(

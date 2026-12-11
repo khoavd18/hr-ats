@@ -21,7 +21,7 @@ from app.core.db import get_engine
 from app.core.errors import AppError
 from app.models.applications import Application
 from app.models.candidates import Candidate, CvFile
-from app.models.enums import ActivityType, ProcessingStatus
+from app.models.enums import ActivityType, CandidateSource, ProcessingStatus
 from app.models.jobs import Job
 from app.services.activity import log_activity
 from app.services.applications import (
@@ -185,6 +185,19 @@ def process_cv_file(cv_file_id: str) -> None:
                     verified_candidate_id=verified_target,
                 )
                 cv_file.candidate_id = candidate.id
+                if (
+                    cv_file.source == CandidateSource.form
+                    and cv_file.intake_consent_at is not None
+                    and (
+                        candidate.consent_at is None
+                        or cv_file.intake_consent_at > candidate.consent_at
+                    )
+                ):
+                    version = cv_file.intake_consent_version or "unknown"
+                    origin_form = cv_file.intake_source_form or "form"
+                    note = cv_file.intake_consent_note or ""
+                    candidate.consent_at = cv_file.intake_consent_at
+                    candidate.consent_note = f"[{version}] {origin_form}: {note}"[:500]
                 error = "Không thể hoàn tất xử lý hồ sơ ứng viên. Vui lòng thử lại."
                 anonymize_and_embed(session, candidate, text)
                 if not emails and not phones:

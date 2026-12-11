@@ -79,6 +79,12 @@ class CvFile(RecordMixin, SoftDeleteMixin, Base):
         CheckConstraint("page_count > 0", name="ck_cv_files_page_count"),
         CheckConstraint("review_revision >= 0", name="ck_cv_files_review_revision"),
         Index("ix_cv_files_review_queue", "status", "created_at", "id"),
+        Index(
+            "uq_cv_files_intake_idempotency_hash",
+            "intake_idempotency_hash",
+            unique=True,
+            postgresql_where=text("intake_idempotency_hash IS NOT NULL"),
+        ),
     )
 
     candidate_id: Mapped[UUID | None] = mapped_column(ForeignKey("candidates.id"), index=True)
@@ -117,3 +123,8 @@ class CvFile(RecordMixin, SoftDeleteMixin, Base):
     reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_revision: Mapped[int] = mapped_column(server_default=text("0"))
+    intake_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    intake_consent_version: Mapped[str | None] = mapped_column(String(64))
+    intake_consent_note: Mapped[str | None] = mapped_column(String(500))
+    intake_source_form: Mapped[str | None] = mapped_column(String(64))
+    intake_idempotency_hash: Mapped[str | None] = mapped_column(String(64))
