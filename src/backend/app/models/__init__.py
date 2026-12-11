@@ -17,6 +17,7 @@ from app.models.recruitment import Interview, InterviewScorecard, Offer, Placeme
 from app.models.report_approvals import ReportDelivery, ReportDraft
 from app.models.tasks import Task
 from app.models.users import PasswordResetToken, User, UserRole, UserSession
+from app.models.zalo import ZaloMessage, ZaloTemplate
 
 __all__ = [
     "Activity",
@@ -52,4 +53,6 @@ __all__ = [
     "UserRole",
     "UserSession",
     "WebhookEndpoint",
+    "ZaloMessage",
+    "ZaloTemplate",
 ]

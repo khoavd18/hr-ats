@@ -372,6 +372,21 @@ def purge_candidate(
         session.execute(
             update(Offer).where(Offer.application_id.in_(apps)).values(notes=None, salary=None)
         )
+        from app.models.zalo import ZaloMessage
+
+        session.execute(
+            update(ZaloMessage)
+            .where(ZaloMessage.application_id.in_(apps))
+            .values(
+                to_phone=None,
+                template_data=null(),
+                external_message_id=None,
+                error_code=None,
+                scheduled_for=None,
+                status="cancelled",
+                deleted_at=now,
+            )
+        )
         session.execute(
             update(Task)
             .where(Task.application_id.in_(apps))

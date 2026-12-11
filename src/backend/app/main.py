@@ -19,6 +19,7 @@ from app.api import (
     system,
     tasks,
     users,
+    zalo,
 )
 from app.core.config import Settings, get_settings
 from app.core.cors import ApiCORSMiddleware
@@ -74,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrations.router,
         integration_settings.router,
         operations.router,
+        zalo.router,
     ):
         application.include_router(router, prefix="/api/v1")
     return application

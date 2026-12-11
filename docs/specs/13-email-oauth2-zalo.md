@@ -17,3 +17,30 @@ Cả hai tính năng đều **tắt mặc định** (`SMTP_AUTH_MODE=password`, 
 - **VERIFIED — Bảo vệ giao thức `XOAUTH2`:** `build_xoauth2_string()` từ chối `\r`, `\n`, `\x00`, `\x01` và token dài > 8192 ký tự. `app/email/smtp.py` gửi `AUTH XOAUTH2 <base64>`, huỷ challenge `334` đúng chuẩn bằng lệnh rỗng và thử refresh lại tối đa 1 lần (`force_refresh=True`). `app/email/inbound.py` kiểm tra `_imap_credentials_ready()` không đòi `IMAP_PASSWORD` khi bật OAuth2 và gọi `mailbox.authenticate("XOAUTH2", ...)`. Toàn bộ cơ chế retry, giới hạn giờ, xác nhận gửi email của T23 và phân loại kênh / chặn `noreply` của T24/T49 được giữ nguyên.
 - **VERIFIED — Vệ sinh lỗi & preflight:** `OAuth2TokenError` chỉ chứa mã lỗi cố định, không kèm secret hay nội dung phản hồi upstream (`raise ... from None`). `app/scripts/preflight.py` kiểm tra thiếu secret/giá trị mẫu `THAY-BANG-`, thiếu `SMTP_USER`/`IMAP_USER`, và bắt buộc `SMTP_TLS=true` (fail ở `prod`, warn ở `dev`/`test`).
 - **NOT TESTED:** trao đổi token OAuth2 thật và đăng nhập SMTP/IMAP `XOAUTH2` trực tiếp vào Gmail / Google Workspace hoặc Microsoft 365 Exchange Online.
+
+## 2. Zalo OA nội bộ HR & Zalo ZNS gửi ứng viên (T51)
+
+> [!CAUTION]
+> **Bắt buộc có xác nhận pháp chế** theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP và đăng ký mẫu ZNS đã được Zalo duyệt trước khi bật `ZALO_ZNS_ENABLED=true` trên production.
+
+### 2a. Thông báo nội bộ HR qua Zalo OA (n8n)
+
+- **VERIFIED:** tái sử dụng đúng nhóm sự kiện ký HMAC-SHA256 không chứa PII của T35/T39 (`cv.scored`, `application.stage_changed`, `interview.scheduled`, `interview.cancelled`, `task.overdue`), chỉ gắn liên kết `/applications/{id}` qua node `HrAtsNotification`.
+- **VERIFIED:** thêm `HrAtsZaloOa.credentials.js`, `HrAtsZaloOa.node.js` (ghim cứng endpoint `https://openapi.zalo.me/v3.0/oa/message/cs`, `redirect: "error"`, kiểm tra định dạng `recipientUserId`, vệ sinh lỗi không lộ `access_token`) và template `automation/n8n/workflows/zalo-oa-notify.json` (`active: false`, `saveDataSuccessExecution: "none"`, `saveDataErrorExecution: "none"`).
+- **ASSUMED (#119):** dùng endpoint tin nhắn CS v3 (`openapi.zalo.me/v3.0/oa/message/cs`); nhân sự HR cần quan tâm / tương tác với Zalo OA theo chính sách của Zalo.
+
+### 2b. Tin nhắn mẫu Zalo ZNS tới ứng viên
+
+- **VERIFIED — Tắt mặc định:** `ZALO_ZNS_ENABLED=false`; `POST /api/v1/zalo/messages/{id}/send` trả `409 INTEGRATION_DISABLED` khi tắt.
+- **VERIFIED — Lưu trữ (`0025_zalo_zns_messages`):** hai bảng `zalo_templates` (mục đích hợp lệ: `cv_received`, `interview_invite`, `interview_reminder`, `offer_notice`, `rejection_notice`) và `zalo_messages` (`draft`, `queued`, `sent`, `failed`, `cancelled`, lưu `confirmed_by`, `confirmed_at`, `tracking_id` unique).
+- **VERIFIED — API (`Cache-Control: no-store`):**
+  - `GET /api/v1/zalo/templates` (người dùng đang hoạt động), `POST /api/v1/zalo/templates` (`201`), `PATCH /api/v1/zalo/templates/{template_id}` (`email_templates.manage`: `admin`/`lead`).
+  - `GET /api/v1/applications/{application_id}/zalo-messages` (`job_candidates.view`).
+  - `POST /api/v1/applications/{application_id}/zalo-messages` (`201`, `emails.send`): **luôn chỉ tạo bản nháp (`draft`)**, yêu cầu `candidate.consent_at IS NOT NULL` (`422 CONSENT_REQUIRED`), chuẩn hoá SĐT Việt Nam về `84xxxxxxxxx` (`422 INVALID_PHONE`), mẫu đang bật, và `set(template_data.keys()) == set(template.param_keys)` (mỗi giá trị 1–200 ký tự, không ký tự điều khiển).
+  - `POST /api/v1/zalo/messages/{message_id}/send` (`202`, `emails.send`): yêu cầu `ZALO_ZNS_ENABLED=true`, kiểm tra lại quyền/đồng ý/mẫu/tham số, ghi nhận `confirmed_by`/`confirmed_at`, ghi audit `zalo.message_confirmed` chỉ có metadata (không SĐT, không giá trị tham số), commit DB trước khi đẩy task `send_zalo_message` (queue `email`) với tham số chỉ gồm `(message_id, tracking_id, scheduled_for)`.
+  - `POST /api/v1/zalo/messages/{message_id}/cancel` (`emails.send`): huỷ `draft` hoặc `queued` trước khi gửi.
+- **VERIFIED — Worker & Client (`app/workers/zalo.py`, `app/zalo/client.py`):** khoá `pg_advisory_xact_lock(230051)` kiểm tra trần giờ `ZALO_ZNS_RATE_LIMIT_PER_HOUR`, kiểm tra lại `zalo_zns_enabled`, `confirmed_by`, `tracking_id`, `scheduled_for`, quyền tài khoản xác nhận và `candidate.consent_at IS NOT NULL`. OAuth v4 ghim `https://oauth.zaloapp.com/v4/oa/access_token`, gửi ZNS ghim `https://business.openapi.zalo.me/message/template`, `follow_redirects=False`, `trust_env=False`, niêm phong access token và refresh token xoay vòng (TTL 85 ngày) trong Redis dưới domain `hr-ats:zalo-oauth`.
+- **ASSUMED (#119):** refresh token xoay vòng của Zalo hiện được lưu niêm phong trong Redis; trước khi chạy production lưu lượng cao hoặc Redis không bật persistence, cần chuyển refresh token sang KMS hoặc kho bí mật bền vững có mã hoá.
+- **VERIFIED — Xoá dữ liệu T29:** `purge_candidate()` xoá sạch `to_phone`, `template_data`, `external_message_id`, `error_code`, `scheduled_for`, đặt `status="cancelled"` và `deleted_at=now`.
+- **VERIFIED — Giao diện tiếng Việt:** thẻ tải lười `ZaloCompose` trong drawer hồ sơ ứng viên (xem trước tham số + bắt buộc `ConfirmDialog` trước khi gọi `/send`, ẩn form khi thiếu đồng ý) và tab **Mẫu Zalo** (`ZaloTemplatesSettings`) trong `/settings` cho `admin`/`lead`.
+- **NOT TESTED:** gọi API Zalo OA v3, Zalo OAuth v4 và Zalo ZNS live.

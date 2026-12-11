@@ -142,7 +142,9 @@ export function JobPublicationsCard({ jobId, jobStatus }: { jobId: string; jobSt
                           type="button"
                           size="sm"
                           disabled={!canPublish || mutation.isPending}
-                          onClick={() => setConfirming({ channel: item.channel, action: "publish" })}
+                          onClick={() =>
+                            setConfirming({ channel: item.channel, action: "publish" })
+                          }
                         >
                           {t(
                             item.status === "published" || item.status === "failed"

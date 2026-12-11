@@ -52,9 +52,42 @@
 | T48 | done | 2026-12-11 | VERIFIED: phiếu đánh giá phỏng vấn theo từng người (`interview_scorecards`, thang 1–5, khuyến nghị 5 mức, upsert nguyên tử trả `.returning(...)` trước commit, xoá tự do khi purge T29), mã lý do từ chối chuẩn hoá (`applications.rejected_reason_code` backfill từ `rejected_reason`, migration `0020_scorecards_rejections`), báo cáo nháp `GET /reports/rejections` và thẻ tải lười (ẩn form khi đang tải/lỗi, có cờ `dirty`). Đã merge PR #4 (`e275e35`). |
 | T49 | done | 2026-12-11 | VERIFIED: nhận diện kênh email tuyển dụng VN theo tên miền/subdomain trên `raw_sender` gốc (`inbound_emails.channel`, migration `0021_inbound_channel`), làm sạch NFC tiền tố forward/thẻ sàn khi khớp tiêu đề Job, chặn auto-receipt `cv_received` và lọc SQL `noreply` ở `recover_intake()`, báo cáo nháp toàn hộp thư `GET /reports/sources?from=&to=` (chỉ `admin`/`lead`) kèm thẻ tải lười `InboundSourcesCard`, và ẩn danh CV VN mở rộng (chống ReDoS possessive, chặn fail-closed `MST`/`BHXH`/`CMND`/`BHYT` 15 ký tự, xử lý icon/tiêu đề đảo/`Người tham chiếu` nhiều dòng). Đã merge PR #4 (`e275e35`). |
 | T50 | review | 2026-12-11 | VERIFIED (chờ push/PR/merge): Gmail / Microsoft 365 OAuth2 (`XOAUTH2`) cho SMTP và IMAP, mặc định giữ `password`. Tổng quát hoá Encrypt-then-MAC `seal_scoped_secret`/`open_scoped_secret` (cache Redis niêm phong domain `hr-ats:email-oauth`), endpoint ghim cứng không redirect, regex chặt cho `EMAIL_OAUTH_TENANT_ID`, retry refresh 1 lần và preflight `_check_email_oauth`. OAuth2/SMTP/IMAP live NOT TESTED. |
+| T51 | review | 2026-12-11 | VERIFIED (chờ pháp chế & push/PR/merge): Zalo OA nội bộ HR qua n8n (`zalo-oa-notify.json` + custom node dùng lại sự kiện HMAC không PII) và Zalo ZNS gửi ứng viên **tắt mặc định** (`ZALO_ZNS_ENABLED=false`), migration `0025_zalo_zns_messages`, bắt buộc `candidate.consent_at`, allowlist `param_keys`, luôn tạo nháp + xem trước + `ConfirmDialog` trước khi gửi, worker queue `email` chỉ nhận IDs có trần giờ, niêm phong token xoay vòng trong Redis, xoá sạch PII khi purge T29. API Zalo live NOT TESTED. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T51 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T51-zalo-oa-zns`, tách từ `task/T50-email-oauth2`, **tắt mặc định** `ZALO_ZNS_ENABLED=false` — **không bật trên production trước khi pháp chế duyệt** theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP và mẫu ZNS được Zalo phê duyệt):
+  - Zalo OA nội bộ HR (n8n): thêm `HrAtsZaloOa.credentials.js`, `HrAtsZaloOa.node.js` (endpoint
+    ghim cứng `https://openapi.zalo.me/v3.0/oa/message/cs`, `redirect: "error"`, ẩn `access_token`
+    khi lỗi), `automation/n8n/workflows/zalo-oa-notify.json` (`active: false`, không lưu execution
+    payload) và `automation/n8n/tests/zalo-oa.test.cjs` (đưa vào `.github/workflows/ci.yml`).
+  - Zalo ZNS ứng viên: migration `0025_zalo_zns_messages` (`zalo_templates`, `zalo_messages`),
+    `app/zalo/client.py` (chuẩn hoá SĐT VN `84xxxxxxxxx`, OAuth v4 & ZNS endpoint ghim cứng không
+    redirect, niêm phong access + refresh token xoay vòng trong Redis dưới domain
+    `hr-ats:zalo-oauth`, xem câu hỏi #119), `app/schemas/zalo.py`, `app/services/zalo.py`,
+    `app/workers/zalo.py` (queue `email`, chỉ nhận `message_id`/`tracking_id`/`scheduled_for`,
+    khoá `pg_advisory_xact_lock(230051)` kiểm tra trần giờ `ZALO_ZNS_RATE_LIMIT_PER_HOUR`, kiểm
+    tra lại `confirmed_by` và `candidate.consent_at`), `app/api/zalo.py` (7 endpoints gắn trong
+    `app/main.py` với `Cache-Control: no-store`).
+  - Xoá sạch `to_phone`, `template_data`, `external_message_id`, `error_code`, `scheduled_for`,
+    đặt `status="cancelled"` và `deleted_at=now` trong `purge_candidate()` (T29).
+  - Frontend tiếng Việt: `ZaloCompose` tải lười trong `CandidateProfile` (xem trước tham số +
+    `ConfirmDialog` bắt buộc), tab **Mẫu Zalo** (`ZaloTemplatesSettings`) trong `/settings`, ánh
+    xạ mã lỗi trong `api.ts`/`vi.ts` và test `zalo-compose.test.tsx`.
+  - Spec & checklist: `docs/specs/13-email-oauth2-zalo.md`, `docs/go-live-checklist.md` (head
+    `0025_zalo_zns_messages`), `tasks/T51-zalo-oa-zns.md`, `tasks/README.md`.
+  - Kiểm thử tổng hợp đợt T43/T42/T50/T51: `ruff format`/`ruff check . ../ai` (296 tệp), `mypy app`
+    (148 tệp), 65/65 pytest (`test_database` `0001..0025`, `test_job_publications`,
+    `test_cv_form_intake`, `test_email_oauth2`, `test_zalo_zns`, `test_celery_app`,
+    `test_production_config`, `test_preflight`, `test_test_safety`), 109/109 `test_permission_matrix`
+    (`job-pub`, `service-pub`, `service-cv`, `zalo-`, `inventory`), hồi quy 126/126 email/privacy
+    và 52/52 `test_auth` + `test_cv_files`, 30/30 `node --test` (đủ 5 bộ n8n); frontend
+    `eslint . --max-warnings=0`, `prettier --check .`, `typecheck`, 55/55 Vitest (11 tệp gồm
+    `i18n-usage`) và `next build` (17/17 trang).
+  - NOT TESTED: gọi API Zalo OA v3, Zalo OAuth v4 và Zalo ZNS live.
 
 ## T50 · 2026-12-11 · review
 

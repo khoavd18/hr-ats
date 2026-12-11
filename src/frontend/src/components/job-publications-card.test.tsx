@@ -119,7 +119,9 @@ it("loads lazily on click and requires confirmation before publishing", async ()
   const dialogButtons = screen.getAllByRole("button", { name: t("publications.publish") });
   await user.click(dialogButtons[dialogButtons.length - 1]);
   await waitFor(() =>
-    expect(api).toHaveBeenCalledWith("/jobs/job-1/publications/webhook/publish", { method: "POST" }),
+    expect(api).toHaveBeenCalledWith("/jobs/job-1/publications/webhook/publish", {
+      method: "POST",
+    }),
   );
   expect(screen.getByText(t("publications.queued"))).toBeVisible();
 });

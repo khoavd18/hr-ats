@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     integration_webhook_secret: SecretStr = SecretStr("")
     integration_cv_intake_enabled: bool = False
     integration_rate_limit_per_minute: int = Field(default=30, ge=1, le=10000)
+    zalo_zns_enabled: bool = False
+    zalo_oa_app_id: str = ""
+    zalo_oa_secret_key: SecretStr = SecretStr("")
+    zalo_oa_refresh_token: SecretStr = SecretStr("")
+    zalo_zns_rate_limit_per_hour: int = Field(default=200, ge=1, le=5000)
     hiring_unit_label: str = "Đơn vị tuyển"
     data_retention_months: int = Field(default=24, ge=1)
     frontend_origin: str = "http://localhost:3000"

@@ -7,6 +7,7 @@ import { ProfileInfo } from "@/components/profile-info";
 import { ProfileAI } from "@/components/profile-ai";
 import { ProfileRecruitment } from "@/components/profile-recruitment";
 import { ProfileEmail } from "@/components/profile-email";
+import { ZaloCompose } from "@/components/zalo-compose";
 import { TaskCreateDialog } from "@/components/task-create-dialog";
 import { QueryFeedback } from "@/components/query-feedback";
 import { Button } from "@/components/ui/button";
@@ -142,6 +143,11 @@ export function CandidateProfile({ applicationId }: { applicationId: string }) {
             />
             <History activities={detail.data.activities} />
             <ProfileEmail applicationId={applicationId} email={detail.data.candidate.email} />
+            <ZaloCompose
+              applicationId={applicationId}
+              phone={detail.data.candidate.phone}
+              hasConsent={detail.data.candidate.consent_at !== null}
+            />
             <form
               className="space-y-3 border-t pt-5"
               onSubmit={(event) => {
