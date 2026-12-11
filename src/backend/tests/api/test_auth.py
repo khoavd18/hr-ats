@@ -350,6 +350,17 @@ def test_forgot_and_reset_password_flow_anti_enumeration_and_revocation(
     assert missing_resp.status_code == 202
     assert len(email_outbox) == 0
 
+    dispatched: list[tuple[tuple, dict]] = []
+    original_apply = password_reset_worker.send_password_reset_email.apply_async
+
+    def capture_apply(*args, **kwargs):
+        dispatched.append((args, kwargs))
+        return original_apply(*args, **kwargs)
+
+    monkeypatch.setattr(
+        password_reset_worker.send_password_reset_email, "apply_async", capture_apply
+    )
+
     # Active email returns identical 202 and sends 1 reset email.
     valid_resp = client.post(
         "/api/v1/auth/forgot-password",
@@ -363,8 +374,23 @@ def test_forgot_and_reset_password_flow_anti_enumeration_and_revocation(
     mail = email_outbox[0]
     assert mail["To"] == account.email
     body_text = mail.get_body(preferencelist=("plain",)).get_content()
-    reset_line = next(line for line in body_text.splitlines() if "/reset-password?token=" in line)
-    raw_token = parse_qs(urlsplit(reset_line.strip()).query)["token"][0]
+    reset_line = next(line for line in body_text.splitlines() if "/reset-password#token=" in line)
+    raw_token = parse_qs(urlsplit(reset_line.strip()).fragment)["token"][0]
+
+    # Raw token must never appear in Celery task args or kwargs.
+    assert len(dispatched) == 1
+    assert len(dispatched[0][1]["args"]) == 1
+    assert raw_token not in repr(dispatched)
+    assert dispatched[0][1].get("argsrepr") == "('[redacted]',)"
+
+    # Immediate repeat request hits per-account cooldown: still 202, no second email, token intact.
+    cooldown_resp = client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": account.email},
+        headers=csrf_headers(client),
+    )
+    assert cooldown_resp.status_code == 202
+    assert len(email_outbox) == 1
 
     # DB stores only HMAC digest, never the plaintext token; logs never contain token/email.
     stored_token = db_session.scalar(
@@ -412,6 +438,18 @@ def test_forgot_and_reset_password_flow_anti_enumeration_and_revocation(
     )
     assert "auth.password_reset_requested" in actions
     assert "auth.password_reset_completed" in actions
+
+
+def test_seal_reset_token_round_trip_and_tamper_rejection():
+    settings = get_settings()
+    token_id = uuid4()
+    other_id = uuid4()
+    sealed = security.seal_reset_token(token_id, "synthetic-raw-token-value", settings)
+    assert "synthetic-raw-token-value" not in sealed
+    assert security.open_reset_token(token_id, sealed, settings) == "synthetic-raw-token-value"
+    assert security.open_reset_token(other_id, sealed, settings) is None
+    tampered = ("A" if sealed[0] != "A" else "B") + sealed[1:]
+    assert security.open_reset_token(token_id, tampered, settings) is None
 
 
 def test_expired_reset_token_is_rejected(client, account, db_session, monkeypatch):

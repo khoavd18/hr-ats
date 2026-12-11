@@ -23,6 +23,7 @@ def _prod_settings(tmp_path, **overrides) -> Settings:
         "storage_local_dir": storage_dir,
         "smtp_host": "smtp.example.invalid",
         "smtp_tls": True,
+        "frontend_origin": "https://ats.example.invalid",
         "redis_url": "redis://:synthetic-redis-secret-marker@localhost:6379/0",
         "database_url": "postgresql+psycopg://hr:synthetic-db-secret-marker@localhost:5432/hr_ats",
     }
@@ -51,7 +52,55 @@ def test_preflight_passes_clean_production_config_skip_live(monkeypatch, tmp_pat
 
     results = preflight.run_preflight(settings, skip_live_deps=True)
     assert all(item.status == "ok" for item in results)
-    assert {item.name for item in results} == {"llm", "embedding", "ocr", "storage", "smtp"}
+    assert {item.name for item in results} == {
+        "credentials",
+        "origin",
+        "llm",
+        "embedding",
+        "ocr",
+        "storage",
+        "smtp",
+    }
+
+
+def test_preflight_blocks_placeholder_and_empty_prod_credentials(monkeypatch, tmp_path) -> None:
+    _mock_tesseract_ok(monkeypatch)
+    monkeypatch.setattr(preflight.importlib.util, "find_spec", lambda _name: object())
+
+    weak_db = _prod_settings(
+        tmp_path,
+        database_url="postgresql+psycopg://hr:THAY-BANG-MAT-KHAU-MANH@localhost:5432/hr_ats",
+    )
+    res_db = {r.name: r for r in preflight.run_preflight(weak_db, skip_live_deps=True)}
+    assert res_db["credentials"].status == "fail"
+    assert res_db["credentials"].code == "DATABASE_PASSWORD_WEAK"
+
+    empty_redis = _prod_settings(tmp_path, redis_url="redis://:@localhost:6379/0")
+    res_redis = {r.name: r for r in preflight.run_preflight(empty_redis, skip_live_deps=True)}
+    assert res_redis["credentials"].status == "fail"
+    assert res_redis["credentials"].code == "REDIS_PASSWORD_WEAK"
+
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "*")
+    res_proxy = {
+        r.name: r for r in preflight.run_preflight(_prod_settings(tmp_path), skip_live_deps=True)
+    }
+    assert res_proxy["credentials"].status == "fail"
+    assert res_proxy["credentials"].code == "TRUSTED_PROXY_WILDCARD"
+    monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+
+    bad_s3 = _prod_settings(
+        tmp_path,
+        storage_backend="s3",
+        s3_bucket="synthetic-bucket",
+        s3_access_key="synthetic-key-only",
+        s3_secret_key="",
+        smtp_host="smtp.example.com",
+        frontend_origin="http://localhost:3000",
+    )
+    res_misc = {r.name: r for r in preflight.run_preflight(bad_s3, skip_live_deps=True)}
+    assert res_misc["storage"].code == "S3_CREDENTIALS_MISMATCH"
+    assert res_misc["smtp"].status == "warn"
+    assert res_misc["origin"].status == "warn"
 
 
 def test_preflight_blocks_fake_providers_and_placeholder_model_in_prod(

@@ -97,7 +97,7 @@ def sources(
     authorize(actor, "mailbox.view")
     report_input = ReportInput.model_validate({"from": params.from_date, "to": params.to_date})
     start, end, _, period = queries.prepare(session, actor, report_input, now=now)
-    total_processed, total_ignored, items = queries.inbound_sources(session, start, end)
+    total_processed, total_ignored, items = queries.inbound_sources(session, actor, start, end)
     return SourcesReport(
         period=period,
         total_processed=total_processed,

@@ -42,7 +42,7 @@ function taskLabel(task: AiTaskKind): string {
 
 function formatDuration(ms: number | null): string {
   if (ms === null) return t("ops.na");
-  return `${numberFmt.format(Math.round(ms))} ms`;
+  return `${numberFmt.format(Math.round(ms))} ${t("ops.unitMs")}`;
 }
 
 function formatCost(cost: number | null, configured: boolean): string {

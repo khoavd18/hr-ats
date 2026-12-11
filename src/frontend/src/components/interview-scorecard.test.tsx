@@ -80,3 +80,11 @@ it("loads draft rejection reasons report lazily on toggle", async () => {
   expect(await screen.findByText(t("reports.rejection.missing_skills"))).toBeVisible();
   expect(screen.getByText(`${t("reports.rejectionsTotal")}: 4`)).toBeVisible();
 });
+
+it("does not render scorecard form when loading fails to prevent overwriting saved notes", async () => {
+  mocks.api.mockRejectedValueOnce(new Error("network"));
+  wrap(<InterviewScorecard interviewId="int-err" round={1} />);
+  fireEvent.click(screen.getByRole("button", { name: t("scorecard.toggleOpen") }));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.queryByRole("button", { name: t("scorecard.save") })).not.toBeInTheDocument();
+});

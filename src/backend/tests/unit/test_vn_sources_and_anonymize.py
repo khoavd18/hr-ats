@@ -24,6 +24,9 @@ from app.email.sources import clean_job_subject, detect_inbound_channel, is_nore
         ("attacker@eviltopcv.vn", "direct_email"),
         ("candidate@example.invalid", "direct_email"),
         ("topcv.vn <candidate@example.invalid>", "direct_email"),
+        ("notify@.topcv.vn", "direct_email"),
+        ("notify@a..topcv.vn", "direct_email"),
+        (("a" * 65) + "@topcv.vn", "direct_email"),
         ("", "direct_email"),
         ("malformed-address", "direct_email"),
     ],
@@ -56,6 +59,7 @@ def test_is_noreply_sender(address: str, expected: bool) -> None:
         ("Fwd: [TopCV] Kỹ sư Python", "Kỹ sư Python"),
         ("RE: FW: [VietnamWorks] - Kế toán tổng hợp", "Kế toán tổng hợp"),
         ("Chuyển tiếp: [ITviec]: Backend Engineer", "Backend Engineer"),
+        ("Chuye\u0302\u0309n tie\u0302\u0301p: [TopCV] Ky\u0303 su\u031b Python", "Kỹ sư Python"),
         ("[CareerBuilder] Nhân viên kinh doanh", "Nhân viên kinh doanh"),
         ("[Glints] Product Designer", "Product Designer"),
         ("[JOB-1234ABCD] [TopCV] Kỹ sư Python", "[JOB-1234ABCD] [TopCV] Kỹ sư Python"),
@@ -115,6 +119,14 @@ def test_local_identity_handles_leading_icons_and_temporary_address() -> None:
         "BHYT: ZZ999000000",
         "Bảo hiểm y tế: ZZ999000000",
         "Social insurance: 9900000002",
+        "MST " + "01" + "0" * 8,
+        "BHXH " + "01" + "0" * 8,
+        "Mã số thuế 8100000001",
+        "Số bảo hiểm xã hội 7900000002",
+        "CMND 210000001",
+        "BHYT ZZ4790000000001",
+        "Bảo hiểm y tế ZZ4790000000001",
+        "ZZ4790000000001",
         "🆔 CCCD: SYNTHETIC",
     ],
 )
@@ -156,3 +168,49 @@ def test_prepare_cv_masks_name_after_board_or_cv_prefix_without_hiding_role(head
     assert "[TÊN]" in cleaned
     assert "Lập trình viên Python" in cleaned
     assert "FastAPI" in cleaned
+
+
+def test_anonymize_linear_time_on_repeated_bullets() -> None:
+    import time
+
+    payload = "\u2022" * 10_000 + " python"
+    started = time.perf_counter()
+    assert "python" in prepare_cv_for_ai(payload, None)
+    assert time.perf_counter() - started < 1.0
+
+
+def test_anonymize_handles_vn_layout_edge_cases_and_social_url_boundary() -> None:
+    assert anonymize("📍\nSố 12 Đường Giả\nKỹ năng: Python", None) == "Kỹ năng: Python"
+    assert anonymize("🎂\n01/02/1995\nKỹ năng: Python", None) == "Kỹ năng: Python"
+
+    icon_name = "👤 Nhân Vật Giả\nMục tiêu nghề nghiệp\nKỹ năng: Python"
+    assert "Nhân Vật Giả" not in prepare_cv_for_ai(icon_name, None)
+
+    reversed_header = (
+        "TopCV - Lập trình viên Python - Nhân Vật Giả\n"
+        "Mục tiêu nghề nghiệp\nỨng viên Lập trình viên Python: Nhân Vật Giả."
+    )
+    cleaned_header = prepare_cv_for_ai(reversed_header, None)
+    assert "Nhân Vật Giả" not in cleaned_header
+    assert "Lập trình viên Python" in cleaned_header
+
+    referee_block = (
+        "Kỹ năng: Python\n"
+        "Người tham chiếu\n"
+        "Ông Giả Một\n"
+        "Giám đốc - Công ty Giả\n"
+        "Bà Giả Hai\n"
+        "Học vấn\n"
+        "Đại học Mô phỏng"
+    )
+    cleaned_ref = anonymize(referee_block, None)
+    assert "Ông Giả Một" not in cleaned_ref
+    assert "Giám đốc - Công ty Giả" not in cleaned_ref
+    assert "Bà Giả Hai" not in cleaned_ref
+    assert "Đại học Mô phỏng" in cleaned_ref
+
+    bullet_name = "Họ và tên: Nhân Vật Giả • Nam\nKinh nghiệm: Nhân Vật Giả dẫn dắt nhóm."
+    assert "Nhân Vật Giả" not in anonymize(bullet_name, None)
+
+    urls = "Tài liệu: https://www.dropbox.com/doc và nginx.com"
+    assert anonymize(urls, None) == urls

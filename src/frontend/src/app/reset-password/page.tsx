@@ -15,11 +15,11 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const incoming = params.get("token")?.trim() ?? "";
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const incoming = hashParams.get("token")?.trim() ?? "";
     if (incoming) {
       setToken(incoming);
-      // Remove the one-time token from the browser address bar immediately.
+      // Remove the one-time fragment token from the browser address bar immediately.
       window.history.replaceState({}, "", "/reset-password");
     }
     setTokenChecked(true);
@@ -104,7 +104,7 @@ export default function ResetPasswordPage() {
                 aria-describedby="reset-password-hint"
               />
               <p id="reset-password-hint" className="text-sm text-muted-foreground">
-                {t("users.passwordHint")}
+                {t("auth.passwordHint")}
               </p>
             </div>
             <div className="space-y-2">

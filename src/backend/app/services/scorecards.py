@@ -79,20 +79,24 @@ def upsert_my_scorecard(
             updated_at=now,
             deleted_at=None,
         )
-        card_id = session.execute(
-            stmt.on_conflict_do_update(
-                constraint="uq_scorecard_interview_reviewer",
-                set_={
-                    "recommendation": stmt.excluded.recommendation,
-                    "overall_score": stmt.excluded.overall_score,
-                    "criteria_scores": stmt.excluded.criteria_scores,
-                    "strengths": stmt.excluded.strengths,
-                    "concerns": stmt.excluded.concerns,
-                    "updated_at": now,
-                    "deleted_at": None,
-                },
-            ).returning(InterviewScorecard.id)
-        ).scalar_one()
+        saved = session.scalars(
+            select(InterviewScorecard)
+            .from_statement(
+                stmt.on_conflict_do_update(
+                    constraint="uq_scorecard_interview_reviewer",
+                    set_={
+                        "recommendation": stmt.excluded.recommendation,
+                        "overall_score": stmt.excluded.overall_score,
+                        "criteria_scores": stmt.excluded.criteria_scores,
+                        "strengths": stmt.excluded.strengths,
+                        "concerns": stmt.excluded.concerns,
+                        "updated_at": now,
+                        "deleted_at": None,
+                    },
+                ).returning(InterviewScorecard)
+            )
+            .execution_options(populate_existing=True)
+        ).one()
         record_audit(
             session,
             actor_id=actor.id,
@@ -106,6 +110,6 @@ def upsert_my_scorecard(
                 "criteria_count": len(criteria_payload),
             },
         )
+        snapshot = _to_read(saved, actor.full_name, actor.id)
     session.commit()
-    saved = session.get_one(InterviewScorecard, card_id)
-    return _to_read(saved, actor.full_name, actor.id)
+    return snapshot

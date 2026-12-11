@@ -147,6 +147,16 @@ class _BaseLLM:
             },
         )
 
+    _attempt_tls = threading.local()
+
+    def _mark_attempt_start(self, value: float | None) -> None:
+        self._attempt_tls.start = value
+
+    def _consume_attempt_start(self, fallback: float) -> float:
+        value = getattr(self._attempt_tls, "start", None)
+        self._attempt_tls.start = None
+        return value if isinstance(value, float) else fallback
+
     def complete_json(
         self,
         *,
@@ -160,18 +170,23 @@ class _BaseLLM:
         request_system = system
         for attempt in range(2):
             start = time.perf_counter()
+            self._mark_attempt_start(None)
             try:
                 completion = self._generate(request_system, user, schema, temperature)
             except LLMError:
-                self._metadata("provider_error", start, validation_attempt=attempt + 1)
+                attempt_start = self._consume_attempt_start(start)
+                self._metadata("provider_error", attempt_start, validation_attempt=attempt + 1)
                 raise
+            attempt_start = self._consume_attempt_start(start)
             try:
                 if isinstance(completion.data, str):
                     result = schema.model_validate_json(completion.data, strict=True)
                 else:
                     result = schema.model_validate(completion.data, strict=True)
             except ValidationError as exc:
-                self._metadata("invalid_output", start, completion, validation_attempt=attempt + 1)
+                self._metadata(
+                    "invalid_output", attempt_start, completion, validation_attempt=attempt + 1
+                )
                 # Error messages, locations, input and context can all echo provider/CV text.
                 # Send only Pydantic error codes, never the rejected output or raw exception.
                 codes = [
@@ -187,7 +202,7 @@ class _BaseLLM:
                     + ". Hãy trả lại JSON đúng schema, không thêm trường hoặc bình luận."
                 )
             else:
-                self._metadata("ok", start, completion, validation_attempt=attempt + 1)
+                self._metadata("ok", attempt_start, completion, validation_attempt=attempt + 1)
                 return result
         raise LLMValidationError() from None
 
@@ -347,6 +362,7 @@ class _HTTPLLM(_BaseLLM):
     def _post(self, url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
         for attempt in range(3):
             start = time.perf_counter()
+            self._mark_attempt_start(start)
             retry_outcome = "retry_network"
             try:
                 # Each invocation owns and closes its client, including error/retry paths.

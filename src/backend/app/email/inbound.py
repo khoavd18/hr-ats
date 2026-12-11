@@ -21,7 +21,12 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.email.render import render_email
-from app.email.sources import clean_job_subject, detect_inbound_channel, is_noreply_sender
+from app.email.sources import (
+    NOREPLY_SQL_PATTERN,
+    clean_job_subject,
+    detect_inbound_channel,
+    is_noreply_sender,
+)
 from app.models import (
     Activity,
     Application,
@@ -123,7 +128,9 @@ def ingest_message(session: Session, raw: bytes, settings: Settings) -> None:
             continue
         attachments[digest] = data, filename, mime
     subject = str(message.get("Subject", ""))[:2000]
-    sender = parseaddr(str(message.get("From", "")))[1][:254]
+    raw_sender = parseaddr(str(message.get("From", "")))[1]
+    channel = detect_inbound_channel(raw_sender)
+    sender = raw_sender[:254]
     try:
         received_at = parsedate_to_datetime(str(message.get("Date", "")))
         received_at = received_at.replace(tzinfo=UTC) if received_at.tzinfo is None else received_at
@@ -196,7 +203,7 @@ def ingest_message(session: Session, raw: bytes, settings: Settings) -> None:
                 attachment_count=len(parts),
                 processed_at=datetime.now(UTC),
                 status="processed" if attachments else "ignored",
-                channel=detect_inbound_channel(sender),
+                channel=channel,
                 error="Một số tệp đính kèm không hợp lệ hoặc vượt giới hạn." if invalid else None,
             )
         )
@@ -378,6 +385,7 @@ def recover_intake(session: Session, settings: Settings) -> None:
                 CvFile.status == ProcessingStatus.done,
                 Candidate.email.is_not(None),
                 func.length(func.trim(Candidate.email)) > 0,
+                ~func.trim(Candidate.email).op("~*")(NOREPLY_SQL_PATTERN),
                 Candidate.deleted_at.is_(None),
                 Candidate.expired_at.is_(None),
                 Candidate.merged_into_id.is_(None),
@@ -387,6 +395,8 @@ def recover_intake(session: Session, settings: Settings) -> None:
                 .where(EmailMessage.id == CvFile.id, EmailMessage.status != EmailStatus.queued)
                 .exists(),
             )
+            .order_by(CvFile.created_at, CvFile.id)
+            .limit(200)
         )
     )
     session.commit()

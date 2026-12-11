@@ -69,6 +69,12 @@ def update_user(session: Session, actor: User, user_id: UUID, data: UserPatch) -
             .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
             .values(revoked_at=now)
         )
+        if user.is_active is False:
+            session.execute(
+                update(PasswordResetToken)
+                .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+                .values(used_at=now)
+            )
     session.commit()
     return user
 

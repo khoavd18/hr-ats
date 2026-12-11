@@ -207,6 +207,8 @@ def process_cv_file(cv_file_id: str) -> None:
         except ErasedIntake:
             # Received before this person's deletion: erase, never recreate.
             erase_unlinked_file(session, build_storage(get_settings()), cv_file, datetime.now(UTC))
+            if parse_usage:
+                record_llm_usage(session, parse_usage, task="parse_cv", job_id=None)
             session.commit()
             return
         except ExtractionError as exc:

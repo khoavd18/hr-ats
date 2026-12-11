@@ -275,12 +275,27 @@ def revoke(session: Session, user: User) -> int:
     return version
 
 
-def change_password(session: Session, user: User, current_password: str, new_password: str) -> None:
+def change_password(
+    session: Session,
+    user: User,
+    current_password: str,
+    new_password: str,
+    *,
+    ip_address: str | None = None,
+) -> None:
     if not security.verify_password(current_password, user.password_hash):
         raise AppError("INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.", 400)
     now = security.utcnow()
     user.password_hash = security.hash_password(new_password)
     _invalidate_user_reset_tokens(session, user.id, now)
+    record_audit(
+        session,
+        actor_id=user.id,
+        action="auth.password_changed",
+        entity="user",
+        entity_id=user.id,
+        ip=ip_address,
+    )
     revoke(session, user)
 
 
@@ -296,6 +311,17 @@ def request_password_reset(
     if user is None or not user.is_active:
         return None
     now = security.utcnow()
+    cooldown_cutoff = now - timedelta(seconds=security.RESET_TOKEN_COOLDOWN_SECONDS)
+    recent_token = session.scalar(
+        select(PasswordResetToken.id).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.expires_at > now,
+            PasswordResetToken.created_at > cooldown_cutoff,
+        )
+    )
+    if recent_token is not None:
+        return None
     _invalidate_user_reset_tokens(session, user.id, now)
     token_row = PasswordResetToken(
         user_id=user.id,

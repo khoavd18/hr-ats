@@ -101,6 +101,29 @@ def test_operations_endpoint_aggregates_usage_pipelines_and_optional_cost(
                 job_id=job.id,
                 uploaded_by=account.id,
             ),
+            CvFile(
+                original_filename="purged-failed.pdf",
+                mime_type="application/pdf",
+                size_bytes=1024,
+                sha256=None,
+                storage_key=None,
+                status=ProcessingStatus.failed,
+                processing_code=None,
+                source=CandidateSource.upload,
+                job_id=job.id,
+                uploaded_by=account.id,
+            ),
+            LlmUsageEvent(
+                task="parse_cv",
+                provider="anthropic",
+                model="approved-model-v1",
+                outcome="retry_http",
+                input_tokens=None,
+                output_tokens=None,
+                duration_ms=4000.0,
+                job_id=job.id,
+                created_at=now - timedelta(days=1),
+            ),
             LlmUsageEvent(
                 task="parse_cv",
                 provider="anthropic",
@@ -149,9 +172,9 @@ def test_operations_endpoint_aggregates_usage_pipelines_and_optional_cost(
     assert data["pricing_configured"] is False
     assert data["queues"]["available"] is True
     assert data["cv_pipeline"]["done_in_window"] == 1
-    assert data["cv_pipeline"]["failed_in_window"] == 1
+    assert data["cv_pipeline"]["failed_in_window"] == 2
     assert data["cv_pipeline"]["needs_review"] == 1
-    assert data["cv_pipeline"]["failure_rate"] == pytest.approx(0.5)
+    assert data["cv_pipeline"]["failure_rate"] == pytest.approx(0.6667)
     assert data["ai_summary"] == {
         "total_calls": 2,
         "ok_calls": 1,

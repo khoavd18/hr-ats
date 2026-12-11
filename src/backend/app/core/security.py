@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import secrets
@@ -16,6 +17,7 @@ from app.models.users import User
 ACCESS_SECONDS = 30 * 60
 REFRESH_SECONDS = 7 * 24 * 60 * 60
 RESET_TOKEN_SECONDS = 30 * 60
+RESET_TOKEN_COOLDOWN_SECONDS = 60
 password_hasher = PasswordHasher()
 # Equal-cost verification for missing accounts; the value is random and never usable for login.
 _dummy_hash = password_hasher.hash(secrets.token_urlsafe(32))
@@ -87,6 +89,57 @@ def reset_token_digest(raw_token: str, settings: Settings) -> str:
 def new_reset_token(settings: Settings) -> tuple[str, str]:
     raw_token = secrets.token_urlsafe(32)
     return raw_token, reset_token_digest(raw_token, settings)
+
+
+def _reset_cipher_keys(settings: Settings) -> tuple[bytes, bytes]:
+    master = settings.secret_key.get_secret_value().encode("utf-8")
+    enc_key = hmac.new(master, b"hr-ats:pwreset-enc-v1", hashlib.sha256).digest()
+    mac_key = hmac.new(master, b"hr-ats:pwreset-mac-v1", hashlib.sha256).digest()
+    return enc_key, mac_key
+
+
+def _hmac_ctr_stream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+    blocks = bytearray()
+    counter = 0
+    while len(blocks) < length:
+        blocks.extend(
+            hmac.new(enc_key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest()
+        )
+        counter += 1
+    return bytes(blocks[:length])
+
+
+def seal_reset_token(token_id: UUID, raw_token: str, settings: Settings) -> str:
+    """Authenticate-encrypt a one-time reset token (HMAC-SHA256-CTR + Encrypt-then-MAC)."""
+    enc_key, mac_key = _reset_cipher_keys(settings)
+    nonce = secrets.token_bytes(16)
+    plaintext = raw_token.encode("utf-8")
+    stream = _hmac_ctr_stream(enc_key, nonce, len(plaintext))
+    ciphertext = bytes(a ^ b for a, b in zip(plaintext, stream, strict=True))
+    aad = str(token_id).encode("ascii")
+    tag = hmac.new(mac_key, b"v1:" + aad + b":" + nonce + ciphertext, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(nonce + tag + ciphertext).decode("ascii")
+
+
+def open_reset_token(token_id: UUID, sealed: str, settings: Settings) -> str | None:
+    """Verify MAC and decrypt a sealed reset token; returns None on any tampering/mismatch."""
+    try:
+        blob = base64.urlsafe_b64decode(sealed.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return None
+    if len(blob) <= 48:
+        return None
+    nonce, tag, ciphertext = blob[:16], blob[16:48], blob[48:]
+    enc_key, mac_key = _reset_cipher_keys(settings)
+    aad = str(token_id).encode("ascii")
+    expected = hmac.new(mac_key, b"v1:" + aad + b":" + nonce + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected):
+        return None
+    stream = _hmac_ctr_stream(enc_key, nonce, len(ciphertext))
+    try:
+        return bytes(a ^ b for a, b in zip(ciphertext, stream, strict=True)).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def summarize_user_agent(user_agent: str | None) -> str:
