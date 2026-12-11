@@ -1,6 +1,6 @@
 # Hướng dẫn & Checklist nghiệm thu Staging / Production — `hr-ats`
 
-Tài liệu này bổ sung cho [docs/deploy.md](deploy.md) để đội kỹ thuật, HR và pháp chế nghiệm thu từng hạng mục `NOT TESTED` trước khi đưa CV ứng viên thật vào hệ thống (mốc mã nguồn: `main` sau PR #4, migration head `0021_inbound_channel`).
+Tài liệu này bổ sung cho [docs/deploy.md](deploy.md) để đội kỹ thuật, HR và pháp chế nghiệm thu từng hạng mục `NOT TESTED` trước khi đưa CV ứng viên thật vào hệ thống (mốc mã nguồn: migration head `0022_session_inbound_indexes`).
 
 > **Nguyên tắc bắt buộc**
 > - Không dùng CV thật, email thật hoặc số điện thoại thật của ứng viên trong bước smoke test kỹ thuật; chỉ nạp dữ liệu giả hoặc CV đã được ẩn danh hoàn toàn và có sự cho phép.
@@ -57,7 +57,7 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm api \
   python -m app.scripts.preflight --strict
 ```
 
-- [ ] `alembic current` hiển thị `0021_inbound_channel (head)`.
+- [ ] `alembic current` hiển thị `0022_session_inbound_indexes (head)`.
 - [ ] `preflight --strict` trả về JSON `"status": "ok"` (mã thoát `0`) cho đủ 9 mục (`credentials`, `origin`, `llm`, `embedding`, `ocr`, `storage`, `smtp`, `database`, `redis`; hoặc 7 mục cấu hình cục bộ khi truyền `--skip-live-deps`), và **không** in giá trị secret ra stdout.
 
 ---

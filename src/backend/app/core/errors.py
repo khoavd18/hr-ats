@@ -34,7 +34,11 @@ class AppError(Exception):
 
 def error_response(code: str, message: str, status: int) -> JSONResponse:
     payload = ErrorResponse(error=ErrorDetail(code=code, message=message))
-    return JSONResponse(status_code=status, content=payload.model_dump())
+    return JSONResponse(
+        status_code=status,
+        content=payload.model_dump(),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 async def handle_app_error(request: Request, exc: Exception) -> JSONResponse:

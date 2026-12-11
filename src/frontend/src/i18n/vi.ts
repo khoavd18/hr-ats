@@ -1066,6 +1066,7 @@ export const vi = {
   "reports.source.careerviet": "CareerViet",
   "reports.source.glints": "Glints",
   "reports.source.direct_email": "Email trực tiếp / khác",
+  "recruitment.alreadyCompleted": "Lịch phỏng vấn này đã được ghi nhận kết quả.",
 } as const;
 
 export type TranslationKey = keyof typeof vi;

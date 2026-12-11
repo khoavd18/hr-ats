@@ -51,7 +51,14 @@ def create_user(session: Session, actor: User | None, data: UserCreate) -> User:
     return user
 
 
-def update_user(session: Session, actor: User, user_id: UUID, data: UserPatch) -> User:
+def update_user(
+    session: Session,
+    actor: User,
+    user_id: UUID,
+    data: UserPatch,
+    *,
+    ip_address: str | None = None,
+) -> User:
     authorize(actor, "users.manage")
     if actor.id == user_id and (data.is_active is False or data.role not in {None, UserRole.admin}):
         raise AppError("SELF_LOCKOUT", "Không thể tự khoá hoặc bỏ quyền quản trị của bạn.", 409)
@@ -59,7 +66,8 @@ def update_user(session: Session, actor: User, user_id: UUID, data: UserPatch) -
     if user is None:
         raise AppError("NOT_FOUND", "Không tìm thấy người dùng.", 404)
     changes = data.model_dump(exclude_unset=True)
-    if any(getattr(user, key) != value for key, value in changes.items()):
+    changed_fields = sorted(key for key, value in changes.items() if getattr(user, key) != value)
+    if changed_fields:
         now = security.utcnow()
         for key, value in changes.items():
             setattr(user, key, value)
@@ -75,6 +83,15 @@ def update_user(session: Session, actor: User, user_id: UUID, data: UserPatch) -
                 .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
                 .values(used_at=now)
             )
+        record_audit(
+            session,
+            actor_id=actor.id,
+            action="user.updated",
+            entity="user",
+            entity_id=user.id,
+            ip=ip_address,
+            details={"fields": changed_fields},
+        )
     session.commit()
     return user
 

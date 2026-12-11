@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 
 from app.core.security import hash_password
 from app.models import AuditLog, Interview, InterviewScorecard, User
+from app.models.enums import ApplicationStage
 from app.models.users import UserRole
 from app.services.privacy import freeze_candidate, purge_candidate
 from app.storage import LocalStorage
@@ -185,3 +186,43 @@ def test_rejection_code_persisted_reported_and_preserved_while_scorecard_pii_is_
     assert after_report.status_code == 200
     assert after_report.json()["total"] == 1
     assert db_session.scalar(select(InterviewScorecard.strengths).limit(1)) is None
+
+
+def test_rejection_undo_clears_code_and_respects_vietnam_midnight_and_unclassified(
+    client, db_session, account
+) -> None:
+    records = seed_records(db_session, account)
+    db_session.commit()
+    sign_in(client)
+
+    moved = client.post(
+        f"/api/v1/applications/{records.application.id}/move",
+        json={"to_stage": "rejected", "rejected_reason": "thiếu kinh nghiệm"},
+        headers=csrf_headers(client),
+    )
+    assert moved.status_code == 200
+    assert moved.json()["application"]["rejected_reason_code"] == "missing_experience"
+
+    undone = client.post(
+        f"/api/v1/applications/{records.application.id}/undo",
+        headers=csrf_headers(client),
+    )
+    assert undone.status_code == 200
+    db_session.refresh(records.application)
+    assert records.application.rejected_reason is None
+    assert records.application.rejected_reason_code is None
+
+    # 2026-12-10 17:00:00 UTC == 2026-12-11 00:00:00 Asia/Ho_Chi_Minh (belongs to 2026-12-11).
+    records.application.stage = ApplicationStage.rejected
+    records.application.rejected_reason_code = None
+    records.application.stage_entered_at = datetime(2026, 12, 10, 17, 0, tzinfo=UTC)
+    db_session.commit()
+
+    prev_day = client.get("/api/v1/reports/rejections?from=2026-12-10&to=2026-12-11")
+    assert prev_day.status_code == 200
+    assert prev_day.json()["total"] == 0
+
+    next_day = client.get("/api/v1/reports/rejections?from=2026-12-11&to=2026-12-12")
+    assert next_day.status_code == 200
+    assert next_day.json()["total"] == 1
+    assert next_day.json()["unclassified"] == 1
