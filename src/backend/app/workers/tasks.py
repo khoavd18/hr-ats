@@ -6,8 +6,9 @@ from datetime import UTC, date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from hr_ats_ai.extract import ExtractionError, extract_text
-from hr_ats_ai.llm import get_llm_client
+from hr_ats_ai.anonymize import CVPrivacyError
+from hr_ats_ai.extract import ExtractionError, ExtractResult, extract_text
+from hr_ats_ai.llm import LLMUsageRecord, capture_llm_usage, get_llm_client
 from hr_ats_ai.parse import parse_cv
 from hr_ats_ai.redact import redact_contacts
 from hr_ats_ai.score import score_cv
@@ -30,10 +31,12 @@ from app.services.applications import (
     ensure_application,
     reset_score,
 )
+from app.services.cv_review import review_target
 from app.services.dedupe import IdentityConflict, possible_duplicate, save_candidate
 from app.services.embeddings import embed_candidate
 from app.services.erasure import erase_unlinked_file, erased_before
 from app.services.integration_events import queue_notification
+from app.services.operations import record_llm_usage
 from app.storage import build_storage
 from app.workers.celery_app import celery_app
 
@@ -75,7 +78,7 @@ def create_and_score_application(
     return application.id
 
 
-@celery_app.task(name="process_cv_file")
+@celery_app.task(name="process_cv_file", soft_time_limit=240, time_limit=300)
 def process_cv_file(cv_file_id: str) -> None:
     application_id: UUID | None = None
     try:
@@ -105,26 +108,52 @@ def process_cv_file(cv_file_id: str) -> None:
                 # A delayed delivery must not rewrite even the erased error field.
                 return
         error = "Không thể đọc tệp CV đã lưu. Vui lòng thử lại."
+        code = "CV_PROCESSING_FAILED"
+        extracted: ExtractResult | None = None
+        parse_usage: list[LLMUsageRecord] = []
         try:
             # Roll back every partial candidate/file change on failure, while
             # retaining the outer lock so failed can still be saved atomically.
             with session.begin_nested():
                 cv_file.status = ProcessingStatus.running
                 cv_file.error = None
+                cv_file.processing_code = None
                 session.flush()
                 if cv_file.storage_key is None:
                     raise ValueError("File erased")
                 settings = get_settings()
                 data = build_storage(settings).get(cv_file.storage_key)
                 error = "Không đọc được nội dung CV"
-                extracted = extract_text(data, cv_file.mime_type)
-                cv_file.extracted_text = extracted.text
-                cv_file.extraction_method = extracted.method
-                cv_file.page_count = extracted.page_count
+                code = "CV_EXTRACTION_FAILED"
+                if cv_file.review_text is None:
+                    extracted = extract_text(data, cv_file.mime_type)
+                elif cv_file.extracted_text is None:
+                    # A manual transcription may repair an unreadable document;
+                    # still check original contacts for erasure whenever possible.
+                    try:
+                        extracted = extract_text(data, cv_file.mime_type)
+                    except ExtractionError:
+                        pass
+                if extracted is not None:
+                    cv_file.extracted_text = extracted.text
+                    cv_file.extraction_method = extracted.method
+                    cv_file.page_count = extracted.page_count
+                input_text = (
+                    cv_file.review_text
+                    if cv_file.review_text is not None
+                    else cv_file.extracted_text
+                )
+                if input_text is None:
+                    raise ValueError("Missing CV text")
                 error = "Không thể che thông tin liên hệ trong CV."
-                text, emails, phones = redact_contacts(extracted.text)
+                code = "CV_PROCESSING_FAILED"
+                text, emails, phones = redact_contacts(input_text)
                 error = "Không thể phân tích CV. Vui lòng thử lại."
-                result = parse_cv(text, client=get_llm_client(settings))
+                with capture_llm_usage() as captured:
+                    try:
+                        result = parse_cv(text, client=get_llm_client(settings))
+                    finally:
+                        parse_usage.extend(captured)
                 cv_file.parsed_json = result.parsed.model_dump(mode="json")
                 cv_file.parse_model = result.model
                 cv_file.parse_prompt_version = result.prompt_version
@@ -132,10 +161,17 @@ def process_cv_file(cv_file_id: str) -> None:
                 # across the LLM call). Freeze/merge take the same lock, so a
                 # deletion cannot commit between this check and the save (F1).
                 session.execute(select(func.pg_advisory_xact_lock(0x4356, 10)))
+                _, original_emails, original_phones = redact_contacts(cv_file.extracted_text or "")
                 if erased_before(
-                    session, emails=emails, phones=phones, received_at=cv_file.created_at
+                    session,
+                    emails=list(set(emails + original_emails)),
+                    phones=list(set(phones + original_phones)),
+                    received_at=cv_file.created_at,
                 ):
                     raise ErasedIntake()
+                code = "CV_REVIEW_FORBIDDEN"
+                verified_target = review_target(session, cv_file)
+                code = "CV_PROCESSING_FAILED"
                 error = "Không thể lưu thông tin ứng viên. Vui lòng kiểm tra CV."
                 candidate = save_candidate(
                     session,
@@ -146,6 +182,7 @@ def process_cv_file(cv_file_id: str) -> None:
                         datetime.now(ZoneInfo(settings.tz)).date(), settings.data_retention_months
                     ),
                     source=cv_file.source,
+                    verified_candidate_id=verified_target,
                 )
                 cv_file.candidate_id = candidate.id
                 error = "Không thể hoàn tất xử lý hồ sơ ứng viên. Vui lòng thử lại."
@@ -165,23 +202,42 @@ def process_cv_file(cv_file_id: str) -> None:
                 application_id = create_and_score_application(session, candidate, cv_file)
                 cv_file.status = ProcessingStatus.done
                 cv_file.error = None
+                cv_file.processing_code = None
                 session.flush()
         except ErasedIntake:
             # Received before this person's deletion: erase, never recreate.
             erase_unlinked_file(session, build_storage(get_settings()), cv_file, datetime.now(UTC))
+            if parse_usage:
+                record_llm_usage(session, parse_usage, task="parse_cv", job_id=None)
             session.commit()
             return
         except ExtractionError as exc:
             # ExtractionError is produced locally with fixed Vietnamese messages.
             cv_file.status = ProcessingStatus.failed
             cv_file.error = exc.message
+            code = "CV_EXTRACTION_FAILED"
+        except CVPrivacyError as exc:
+            cv_file.status = ProcessingStatus.failed
+            cv_file.error = str(exc)  # Fixed local message; never includes the rejected content.
+            code = "CV_PRIVACY_REVIEW_REQUIRED"
         except IdentityConflict as exc:
             cv_file.status = ProcessingStatus.failed
             cv_file.error = exc.message
+            code = exc.code
         except Exception:
             # Never persist exception text: provider/DB errors can include PII.
             cv_file.status = ProcessingStatus.failed
             cv_file.error = error
+        if cv_file.status == ProcessingStatus.failed:
+            cv_file.processing_code = code
+            # Only extraction metadata survives the savepoint. Candidate, parsed
+            # identity, embeddings and applications still roll back atomically.
+            if extracted is not None:
+                cv_file.extracted_text = extracted.text
+                cv_file.extraction_method = extracted.method
+                cv_file.page_count = extracted.page_count
+        if parse_usage:
+            record_llm_usage(session, parse_usage, task="parse_cv", job_id=cv_file.job_id)
         session.commit()
         if cv_file.status == ProcessingStatus.done and application_id is not None:
             dispatch_score(session, application_id)
@@ -219,6 +275,7 @@ def score_application(application_id: str) -> None:
                 application.ai_status = ProcessingStatus.failed
                 session.commit()
             return
+        score_usage: list[LLMUsageRecord] = []
         try:
             with session.begin_nested():
                 application.ai_status = ProcessingStatus.running
@@ -228,14 +285,18 @@ def score_application(application_id: str) -> None:
                 if not candidate.anonymized_text:
                     raise ValueError("Missing anonymized text")
                 settings = get_settings()
-                result = score_cv(
-                    candidate.anonymized_text,
-                    job_title=job.title,
-                    job_description=job.description,
-                    must_have=job.must_have,
-                    nice_to_have=job.nice_to_have,
-                    client=get_llm_client(settings),
-                )
+                with capture_llm_usage() as captured:
+                    try:
+                        result = score_cv(
+                            candidate.anonymized_text,
+                            job_title=job.title,
+                            job_description=job.description,
+                            must_have=job.must_have,
+                            nice_to_have=job.nice_to_have,
+                            client=get_llm_client(settings),
+                        )
+                    finally:
+                        score_usage.extend(captured)
                 computed = compute_score(
                     result.judged.criteria,
                     candidate.anonymized_text,
@@ -275,6 +336,8 @@ def score_application(application_id: str) -> None:
             # Roll back partial score/activity; no provider/CV exception text is stored.
             reset_score(application)
             application.ai_status = ProcessingStatus.failed
+        if score_usage:
+            record_llm_usage(session, score_usage, task="score_cv", job_id=application.job_id)
         session.commit()
 
 

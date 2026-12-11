@@ -12,10 +12,13 @@ from sqlalchemy import func, select
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.models import Activity, EmailMessage, Job, User
+from app.models.report_approvals import ReportDelivery, ReportDraft
 from app.models.users import UserRole
 from app.reports import queries, scheduled
+from app.schemas.report_approvals import ApproveReport
 from app.scripts import send_report
-from app.workers import email, reports
+from app.services import report_approvals, report_delivery
+from app.workers import email, reports, tasks
 from tests.api.test_reports import at
 from tests.api.test_reports import dataset as dataset
 
@@ -83,6 +86,24 @@ def runtime(db_session, monkeypatch):
     for module in (email, reports, send_report):
         monkeypatch.setattr(module, "worker_session", session)
         monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(tasks, "worker_session", session)
+    for module in (report_approvals, report_delivery):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+
+def approved_mail(db_session, account, monkeypatch, kind="daily"):
+    identifier = scheduled.queue_reports(db_session, kind, DAILY, SETTINGS)[0]
+    assert report_approvals.generate_draft(identifier)
+    with monkeypatch.context() as patch:
+        patch.setattr(report_delivery, "dispatch_deliveries", lambda *args: None)
+        report_approvals.approve(
+            db_session,
+            account,
+            identifier,
+            ApproveReport(expected_revision=1, email_recipient_ids=[account.id]),
+        )
+    row = db_session.scalar(select(EmailMessage))
+    return row, (str(row.id), row.message_id, row.scheduled_for.isoformat())
 
 
 @pytest.mark.parametrize(
@@ -203,7 +224,7 @@ def test_empty_report_preserves_zero_null_and_draft(db_session, account, kind):
 
 
 @pytest.mark.parametrize("kind", ["daily", "weekly"])
-def test_producers_send_only_active_managers_and_deduplicate(
+def test_producers_create_drafts_then_only_approved_active_managers_receive_once(
     db_session,
     account,
     dataset,
@@ -214,13 +235,21 @@ def test_producers_send_only_active_managers_and_deduplicate(
 ):
     task = reports.generate_daily_report if kind == "daily" else reports.generate_weekly_report
     task.run()
+    assert email_outbox == []
+    draft = db_session.scalars(select(ReportDraft)).one()
+    assert draft.kind == kind and draft.status == "ready"
+    assert db_session.scalar(select(func.count()).select_from(EmailMessage)) == 0
+    assert db_session.scalar(select(func.count()).select_from(ReportDelivery)) == 0
+    approval = ApproveReport(expected_revision=1, email_recipient_ids=[account.id, managers[0].id])
+    report_approvals.approve(db_session, account, draft.id, approval)
     assert {str(m["To"]) for m in email_outbox} == {account.email, managers[0].email}
     assert len(email_outbox) == 2
     rows = db_session.scalars(select(EmailMessage)).all()
     assert len(rows) == 2 and all(row.status == "sent" for row in rows)
-    assert all(scheduled.report_kind(row) == kind for row in rows)
+    assert all(row.status == "sent" for row in db_session.scalars(select(ReportDelivery)))
     assert all(m.get_body(preferencelist=("html",)) is not None for m in email_outbox)
-    assert "CV mới\t" in email_outbox[0].get_body(preferencelist=("plain",)).get_content()
+    assert "CV mới:" in email_outbox[0].get_body(preferencelist=("plain",)).get_content()
+    report_approvals.approve(db_session, account, draft.id, approval)
     task.run()
     assert len(email_outbox) == 2
     activities = db_session.scalars(select(Activity).where(Activity.occurred_at > DAILY)).all()
@@ -236,10 +265,10 @@ def test_worker_rechecks_permission_and_marker(
     account,
     runtime,
     email_outbox,
+    monkeypatch,
     change,
 ):
-    args = scheduled.queue_reports(db_session, "daily", DAILY, SETTINGS)[0]
-    row = db_session.get(EmailMessage, UUID(args[0]))
+    row, args = approved_mail(db_session, account, monkeypatch)
     if change == "role":
         account.role = UserRole.recruiter
     elif change == "inactive":
@@ -249,10 +278,13 @@ def test_worker_rechecks_permission_and_marker(
     elif change == "marker":
         row.message_id = "<untrusted@hr-ats.invalid>"
     else:
-        row.id = uuid4()
+        args = (str(uuid4()), args[1], args[2])
     db_session.commit()
-    email.send_email_message.run(str(row.id), row.message_id, row.scheduled_for.isoformat())
-    assert email_outbox == [] and row.status == "failed"
+    if change == "marker":
+        args = (args[0], row.message_id, args[2])
+    email.send_email_message.run(*args)
+    assert email_outbox == []
+    assert row.status == ("queued" if change == "id" else "failed")
 
 
 def test_recruiter_cannot_build_team_report(db_session, account):
@@ -270,20 +302,23 @@ def test_publish_failure_recovered_without_duplicate_rows(
     email_outbox,
     monkeypatch,
 ):
-    original = email.send_email_message.apply_async
+    original = reports.generate_report_draft.apply_async
 
     def fail(*args, **kwargs):
         raise RuntimeError("synthetic broker failure")
 
-    monkeypatch.setattr(email.send_email_message, "apply_async", fail)
+    monkeypatch.setattr(reports.generate_report_draft, "apply_async", fail)
     assert reports.generate_report("daily") == 0
-    row = db_session.scalar(select(EmailMessage))
-    assert row.status == "queued"
-    checkpoint = (row.id, row.message_id, row.body_html, row.scheduled_for)
-    monkeypatch.setattr(email.send_email_message, "apply_async", original)
+    row = db_session.scalar(select(ReportDraft))
+    assert row.status == "pending" and email_outbox == []
+    checkpoint = (row.id, row.snapshot.copy(), row.from_date, row.to_date)
+    monkeypatch.setattr(reports.generate_report_draft, "apply_async", original)
     assert reports.generate_report("daily") == 1
-    assert len(email_outbox) == 1 and row.status == "sent"
-    assert (row.id, row.message_id, row.body_html) == checkpoint[:3]
+    db_session.refresh(row)
+    assert email_outbox == [] and row.status == "ready"
+    assert (row.id, row.snapshot, row.from_date, row.to_date) == checkpoint
+    assert db_session.scalar(select(func.count()).select_from(ReportDraft)) == 1
+    assert db_session.scalar(select(func.count()).select_from(EmailMessage)) == 0
 
 
 def test_retry_crossing_midnight_keeps_snapshot_and_checkpoint(
@@ -293,8 +328,7 @@ def test_retry_crossing_midnight_keeps_snapshot_and_checkpoint(
     email_outbox,
     monkeypatch,
 ):
-    args = scheduled.queue_reports(db_session, "weekly", DAILY, SETTINGS)[0]
-    row = db_session.get(EmailMessage, UUID(args[0]))
+    row, args = approved_mail(db_session, account, monkeypatch, "weekly")
     original_html, original_deliver = row.body_html, email.deliver
 
     def fail(*args, **kwargs):
@@ -322,7 +356,7 @@ def test_retry_crossing_midnight_keeps_snapshot_and_checkpoint(
 def test_reports_share_the_global_smtp_limit(
     db_session, account, runtime, email_outbox, monkeypatch
 ):
-    args = scheduled.queue_reports(db_session, "daily", DAILY, SETTINGS)[0]
+    row, args = approved_mail(db_session, account, monkeypatch)
     db_session.add(
         EmailMessage(
             created_by=account.id,
@@ -436,7 +470,7 @@ def test_concurrent_producers_commit_before_publish_and_real_cli(
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: run(), range(2)))
-    assert len(results[0]) == 2 and results[0] == results[1]
+    assert len(results[0]) == 1 and results[0] == results[1]
 
     @contextmanager
     def worker_session():
@@ -448,15 +482,16 @@ def test_concurrent_producers_commit_before_publish_and_real_cli(
 
     def observe(*, args):
         with Session(empty_engine) as session:
-            assert session.scalar(select(func.count()).select_from(EmailMessage)) == 2
-            row = session.get(EmailMessage, UUID(args[0]))
-            assert row.status == "queued"
-            assert args == [str(row.id), row.message_id, row.scheduled_for.isoformat()]
-            assert row.to_email not in str(args) and row.subject not in str(args)
+            assert session.scalar(select(func.count()).select_from(EmailMessage)) == 0
+            assert session.scalar(select(func.count()).select_from(ReportDraft)) == 1
+            row = session.get(ReportDraft, UUID(args[0]))
+            assert row.status == "pending"
+            assert args == [str(row.id)]
+            assert "snapshot" not in str(args) and "example.invalid" not in str(args)
             published.append(args)
 
-    monkeypatch.setattr(email.send_email_message, "apply_async", observe)
-    assert reports.generate_report("daily") == len(published) == 2
+    monkeypatch.setattr(reports.generate_report_draft, "apply_async", observe)
+    assert reports.generate_report("daily") == len(published) == 1
 
     # Separate CLI processes, the exact documented commands, isolated database.
     # This is always --dry-run; no worker/SMTP/remote provider is started.
@@ -486,5 +521,6 @@ def test_concurrent_producers_commit_before_publish_and_real_cli(
         assert "Báo cáo tuyển dụng" in target.read_text(encoding="utf-8")
     assert email_outbox == []
     with Session(empty_engine) as session:
-        assert session.scalar(select(func.count()).select_from(EmailMessage)) == 2
+        assert session.scalar(select(func.count()).select_from(EmailMessage)) == 0
+        assert session.scalar(select(func.count()).select_from(ReportDraft)) == 1
         assert session.scalar(select(func.count()).select_from(Activity)) == 0

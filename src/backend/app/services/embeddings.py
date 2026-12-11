@@ -1,6 +1,6 @@
 """Transaction-neutral hooks for CV ingestion and T13 Job create/update."""
 
-from hr_ats_ai.anonymize import anonymize
+from hr_ats_ai.anonymize import prepare_cv_for_ai
 from hr_ats_ai.embed import Embedder, EmbeddingError, get_embedder, validate_vectors
 
 from app.core.config import Settings, get_settings
@@ -16,7 +16,7 @@ def embed_candidate(
     settings: Settings | None = None,
 ) -> None:
     settings = settings or get_settings()
-    cleaned = anonymize(text, candidate.full_name)
+    cleaned = prepare_cv_for_ai(text, candidate.full_name)
     if not cleaned:
         raise EmbeddingError()
     vectors = (embedder or get_embedder(settings)).embed([cleaned])

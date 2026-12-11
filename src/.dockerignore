@@ -1,0 +1,15 @@
+.git
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+backend/.venv
+backend/var
+backend/.pytest_cache
+backend/.mypy_cache
+backend/.ruff_cache
+frontend
+ai/var
+ai/.pytest_cache

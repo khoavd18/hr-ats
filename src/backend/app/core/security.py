@@ -1,9 +1,10 @@
+import base64
 import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 from argon2 import PasswordHasher
@@ -15,6 +16,8 @@ from app.models.users import User
 
 ACCESS_SECONDS = 30 * 60
 REFRESH_SECONDS = 7 * 24 * 60 * 60
+RESET_TOKEN_SECONDS = 30 * 60
+RESET_TOKEN_COOLDOWN_SECONDS = 60
 password_hasher = PasswordHasher()
 # Equal-cost verification for missing accounts; the value is random and never usable for login.
 _dummy_hash = password_hasher.hash(secrets.token_urlsafe(32))
@@ -75,8 +78,111 @@ def validate_csrf(cookie: str | None, header: str | None, settings: Settings) ->
         raise AppError("CSRF_INVALID", "Vui lòng tải lại trang rồi thử lại.", 403)
 
 
+def reset_token_digest(raw_token: str, settings: Settings) -> str:
+    return hmac.new(
+        settings.secret_key.get_secret_value().encode(),
+        ("password-reset:" + raw_token).encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def new_reset_token(settings: Settings) -> tuple[str, str]:
+    raw_token = secrets.token_urlsafe(32)
+    return raw_token, reset_token_digest(raw_token, settings)
+
+
+def _reset_cipher_keys(settings: Settings) -> tuple[bytes, bytes]:
+    master = settings.secret_key.get_secret_value().encode("utf-8")
+    enc_key = hmac.new(master, b"hr-ats:pwreset-enc-v1", hashlib.sha256).digest()
+    mac_key = hmac.new(master, b"hr-ats:pwreset-mac-v1", hashlib.sha256).digest()
+    return enc_key, mac_key
+
+
+def _hmac_ctr_stream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+    blocks = bytearray()
+    counter = 0
+    while len(blocks) < length:
+        blocks.extend(
+            hmac.new(enc_key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest()
+        )
+        counter += 1
+    return bytes(blocks[:length])
+
+
+def seal_reset_token(token_id: UUID, raw_token: str, settings: Settings) -> str:
+    """Authenticate-encrypt a one-time reset token (HMAC-SHA256-CTR + Encrypt-then-MAC)."""
+    enc_key, mac_key = _reset_cipher_keys(settings)
+    nonce = secrets.token_bytes(16)
+    plaintext = raw_token.encode("utf-8")
+    stream = _hmac_ctr_stream(enc_key, nonce, len(plaintext))
+    ciphertext = bytes(a ^ b for a, b in zip(plaintext, stream, strict=True))
+    aad = str(token_id).encode("ascii")
+    tag = hmac.new(mac_key, b"v1:" + aad + b":" + nonce + ciphertext, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(nonce + tag + ciphertext).decode("ascii")
+
+
+def open_reset_token(token_id: UUID, sealed: str, settings: Settings) -> str | None:
+    """Verify MAC and decrypt a sealed reset token; returns None on any tampering/mismatch."""
+    try:
+        blob = base64.urlsafe_b64decode(sealed.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return None
+    if len(blob) <= 48:
+        return None
+    nonce, tag, ciphertext = blob[:16], blob[16:48], blob[48:]
+    enc_key, mac_key = _reset_cipher_keys(settings)
+    aad = str(token_id).encode("ascii")
+    expected = hmac.new(mac_key, b"v1:" + aad + b":" + nonce + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected):
+        return None
+    stream = _hmac_ctr_stream(enc_key, nonce, len(ciphertext))
+    try:
+        return bytes(a ^ b for a, b in zip(ciphertext, stream, strict=True)).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def summarize_user_agent(user_agent: str | None) -> str:
+    if not user_agent:
+        return "Thiết bị không rõ"
+    ua = user_agent[:512].lower()
+    if "edg/" in ua or "edge/" in ua:
+        browser = "Edge"
+    elif "opr/" in ua or "opera" in ua:
+        browser = "Opera"
+    elif "firefox/" in ua:
+        browser = "Firefox"
+    elif "chrome/" in ua or "crios/" in ua:
+        browser = "Chrome"
+    elif "safari/" in ua:
+        browser = "Safari"
+    else:
+        browser = "Trình duyệt"
+
+    if "iphone" in ua or "ipad" in ua:
+        os_name = "iOS"
+    elif "android" in ua:
+        os_name = "Android"
+    elif "windows" in ua:
+        os_name = "Windows"
+    elif "mac os x" in ua or "macintosh" in ua:
+        os_name = "macOS"
+    elif "linux" in ua:
+        os_name = "Linux"
+    else:
+        os_name = "Thiết bị khác"
+    return f"{browser} · {os_name}"[:120]
+
+
 def encode_token(
-    user: User, kind: str, csrf: str, settings: Settings, *, auth_version: int | None = None
+    user: User,
+    kind: str,
+    csrf: str,
+    settings: Settings,
+    *,
+    auth_version: int | None = None,
+    session_id: UUID | None = None,
+    session_version: int = 0,
 ) -> str:
     now = utcnow()
     lifetime = ACCESS_SECONDS if kind == "access" else REFRESH_SECONDS
@@ -85,6 +191,8 @@ def encode_token(
             "sub": str(user.id),
             "type": kind,
             "ver": user.auth_version if auth_version is None else auth_version,
+            "sid": str(session_id or uuid4()),
+            "sver": session_version,
             "csrf": csrf_digest(csrf),
             "iat": now,
             "exp": now + timedelta(seconds=lifetime),
@@ -107,12 +215,14 @@ def decode_token(token: str | None, kind: str, settings: Settings) -> dict[str, 
             algorithms=["HS256"],
             issuer="hr-ats",
             audience="hr-ats-web",
-            options={"require": ["sub", "type", "ver", "csrf", "iat", "exp", "jti"]},
+            options={"require": ["sub", "type", "ver", "sid", "sver", "csrf", "iat", "exp", "jti"]},
         )
         UUID(payload["sub"])
+        UUID(payload["sid"])
         if (
             payload["type"] != kind
             or type(payload["ver"]) is not int
+            or type(payload["sver"]) is not int
             or not isinstance(payload["csrf"], str)
         ):
             raise ValueError

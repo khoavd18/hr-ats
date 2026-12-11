@@ -33,6 +33,12 @@ class Application(RecordMixin, SoftDeleteMixin, Base):
             postgresql_where=text("deleted_at IS NULL"),
         ),
         CheckConstraint("ai_score BETWEEN 0 AND 100", name="ck_applications_ai_score"),
+        CheckConstraint(
+            "rejected_reason_code IS NULL OR rejected_reason_code IN ("
+            "'missing_skills', 'missing_experience', 'salary_mismatch', "
+            "'no_response', 'hiring_unit_declined', 'other')",
+            name="ck_applications_rejected_reason_code",
+        ),
     )
 
     candidate_id: Mapped[UUID] = mapped_column(ForeignKey("candidates.id"))
@@ -45,6 +51,7 @@ class Application(RecordMixin, SoftDeleteMixin, Base):
     )
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     rejected_reason: Mapped[str | None] = mapped_column(Text)
+    rejected_reason_code: Mapped[str | None] = mapped_column(String(32), index=True)
     ai_status: Mapped[ProcessingStatus] = mapped_column(
         Enum(ProcessingStatus, name="processing_status"), server_default=text("'pending'")
     )

@@ -33,6 +33,23 @@ trả 202 cùng ID sự kiện. Ba thao tác chỉ dành cho admin dùng session
 trình duyệt hiện hành. Nhật ký trả thời điểm, loại thông báo, trạng thái
 và mã lỗi, không chứa payload hoặc thông tin kết nối.
 
+### Contract T47 · Giám sát hệ thống & chi phí AI
+
+`GET /settings/operations?days=30` (`days` trong 1–90): chỉ `admin` đang hoạt động, trả `Cache-Control: no-store`. Trả độ sâu 3 hàng đợi Redis (`ai`, `email`, `default`; nếu Redis lỗi trả `queues.available=false` và `null` thay vì 500), thống kê xử lý CV/email/webhook trong kỳ và tổng hợp `llm_usage_events` (số lượt, lỗi, token đầu vào/ra, thời gian trung bình, theo tác vụ/model và top 10 Job). `estimated_cost_usd` chỉ được tính khi đã cấu hình cả `LLM_INPUT_COST_PER_1M_USD` và `LLM_OUTPUT_COST_PER_1M_USD`, ngược lại trả `null`. Không chứa CV, prompt hay PII.
+
+### Contract T48 · Phiếu chấm phỏng vấn (Scorecard) & phân bố lý do từ chối
+
+- `GET /interviews/{interview_id}/scorecards`: cùng quyền Job như xem lịch phỏng vấn (`admin`/`lead`/owner/member), trả `{items, average_score, total}` với `Cache-Control: no-store`.
+- `PUT /interviews/{interview_id}/scorecards/me`: cùng quyền Job + CSRF, upsert nguyên tử phiếu chấm của chính người đăng nhập (`recommendation` trong 5 mức `strong_yes|yes|neutral|no|strong_no`, `overall_score` 1–5, `criteria_scores` 1–20 mục mỗi mục 1–5 điểm, `strengths`, `concerns`), ghi `audit_log` (`interview.scorecard_saved`) chỉ gồm metadata. Khi purge T29, xoá `criteria_scores`, `strengths`, `concerns` về SQL NULL.
+- `applications.rejected_reason_code` lưu mã chuẩn tương ứng `RejectedReason` (`missing_skills`, `missing_experience`, `salary_mismatch`, `no_response`, `hiring_unit_declined`, `other`).
+- `GET /reports/rejections?from=&to=&recruiter_id=&job_id=&hiring_unit_id=`: cùng bộ lọc và phạm vi quyền như `/reports/summary` (giữ `definition_status: "draft"`), trả `{period, total, unclassified, items}` phân bố theo 6 mã lý do chuẩn.
+
+### Contract T49 · Nhận diện kênh email tuyển dụng VN & tăng cường ẩn danh CV
+
+- `inbound_emails.channel` (`topcv|vietnamworks|linkedin|itviec|careerviet|glints|direct_email`, mặc định `direct_email`, migration `0021_inbound_channel`) phân loại chặt theo tên miền khớp chính xác hoặc subdomain của người gửi (từ chối tên miền giả mạo như `not-topcv.vn`, `topcv.vn.evil.invalid`). `match_job()` giữ nguyên ưu tiên mã `[JOB-XXXXXXXX]` và chỉ khớp một Job `open` duy nhất sau khi bỏ tiền tố `Re:`/`Fwd:`/`Chuyển tiếp:` và thẻ `[TopCV]`/`[VietnamWorks]`/`[ITviec]`/`[CareerViet]`/`[CareerBuilder]`/`[LinkedIn]`/`[Glints]`.
+- `queue_receipt()` và `receipt_candidate()` chặn gửi thư xác nhận tự động tới địa chỉ dạng `noreply`/`no-reply`/`do-not-reply`/`notifications`/`mailer-daemon`/`bounce`/`postmaster`.
+- `GET /reports/sources?from=&to=`: chỉ `admin`/`lead` (quyền `mailbox.view`), `Cache-Control: no-store`, từ chối 422 nếu truyền bộ lọc `recruiter_id`/`job_id`/`hiring_unit_id` không áp dụng cho toàn hộp thư. Trả `{period (draft), total_processed, total_ignored, items}` đủ 7 kênh, loại email đã `deleted_at` (khi purge T29, PII `from_email`/`subject`/`error` bị xoá còn cột danh mục `channel` được giữ nguyên).
+
 ### Contract T30 · Bảo vệ HTTP
 
 Mọi phản hồi API có CSP, nosniff và no-referrer theo spec 07, gồm lỗi và preflight.
@@ -59,9 +76,19 @@ chỉ kích thước đã biết vượt giới hạn. UI dịch mã lỗi bằn
 Các lỗi dùng `{"error":{"code":"...","message":"<tiếng Việt>"}}`: `AppError` giữ code/message/status do service định nghĩa; validation dùng `VALIDATION_ERROR` (422); không tìm thấy dùng `NOT_FOUND` (404); sai method dùng `METHOD_NOT_ALLOWED` (405); lỗi ngoài dự kiến dùng `INTERNAL_ERROR` (500). Không phản chiếu input validation, exception detail hoặc stack trace. Preflight CORS bị từ chối dùng `CORS_REJECTED` (400); origin được cho phép vẫn chỉ là `FRONTEND_ORIGIN`.
 
 ## Auth & user
-- `POST /auth/login` {email, password} · `POST /auth/logout` · `POST /auth/refresh` · `GET /auth/me`
-- `POST /auth/change-password`
-- `GET/POST /users`, `PATCH /users/{id}` (admin): tạo, đổi vai trò, khoá
+- `POST /auth/login` {email, password} · `POST /auth/logout` · `POST /auth/logout-all` · `POST /auth/refresh` · `GET /auth/me`
+- `GET /auth/sessions` · `DELETE /auth/sessions/{id}` · `POST /auth/sessions/revoke-others`
+- `POST /auth/change-password` · `POST /auth/forgot-password` · `POST /auth/reset-password`
+- `GET/POST /users`, `PATCH /users/{id}`, `POST /users/{id}/reset-password` (admin): tạo, đổi vai trò, khoá, đặt lại mật khẩu
+
+### Contract bổ sung T46 (đa thiết bị & đặt lại mật khẩu)
+- Mỗi lần đăng nhập tạo một bản ghi `user_sessions` (tối đa 10 phiên đang hoạt động mỗi tài khoản; đăng nhập mới tự thu hồi phiên cũ nhất nếu vượt hạn). JWT gắn thêm `sid` (UUID phiên) và `sver` (`refresh_version`).
+- `POST /auth/refresh` xoay `sver` trên đúng phiên đó (không ảnh hưởng thiết bị khác). Nếu token refresh đã xoay bị gửi lại (`sver` lệch), phiên đó bị thu hồi ngay và trả 401.
+- `POST /auth/logout` chỉ thu hồi phiên hiện tại; `POST /auth/logout-all` tăng `users.auth_version`, thu hồi toàn bộ phiên và xoá cookie.
+- `GET /auth/sessions` trả danh sách phiên đang hoạt động của chính người dùng (`id`, `device_label`, `ip_address`, `created_at`, `last_seen_at`, `expires_at`, `is_current`). `DELETE /auth/sessions/{id}` thu hồi đúng phiên thuộc người dùng (phiên của người khác trả 404). `POST /auth/sessions/revoke-others` thu hồi các phiên khác và trả `{revoked_count}`.
+- `POST /auth/forgot-password` (công khai + CSRF + rate limit riêng 10/phút/client + cooldown 60 giây/tài khoản) nhận `{email}` và luôn trả 202 cùng một thông báo (chống dò email). Với tài khoản đang hoạt động, sinh token ngẫu nhiên, chỉ lưu băm HMAC-SHA256 trong `password_reset_tokens` (hiệu lực 30 phút), niêm phong token thô bằng Encrypt-then-MAC (HMAC-SHA256-CTR + tag từ `SECRET_KEY`) tạm trong Redis (`GETDEL` tiêu thụ một lần, không đưa vào `args` Celery hoặc log), áp trần giờ `EMAIL_RATE_LIMIT_PER_HOUR`, gửi liên kết dạng fragment `/reset-password#token=...` và ghi `audit_log` (`auth.password_reset_requested`).
+- `POST /auth/reset-password` (công khai + CSRF + rate limit riêng 10/phút/client) nhận `{token, new_password}` (12–128 ký tự). Token sai/hết hạn/đã dùng trả 400 `INVALID_RESET_TOKEN`. Thành công đổi mật khẩu, gỡ khoá đăng nhập, vô hiệu mọi token reset cũ, thu hồi mọi phiên đang hoạt động, ghi `audit_log` (`auth.password_reset_completed`) và trả 204.
+- `GET/POST /users`, `PATCH /users/{id}` và `POST /users/{id}/reset-password` đều trả `Cache-Control: no-store`. Vô hiệu hoá tài khoản qua `PATCH /users/{id}` đồng thời thu hồi mọi token reset chưa dùng. `POST /users/{id}/reset-password` (chỉ admin + CSRF) nhận `{new_password}` (12–128 ký tự); cấm admin tự đặt lại mật khẩu của mình (409 `SELF_PASSWORD_RESET`). Thành công đổi mật khẩu, gỡ khoá đăng nhập, thu hồi mọi phiên/token reset cũ, ghi `audit_log` (`user.password_reset`) và trả 204.
 
 ### Contract chi tiết T04
 
@@ -597,6 +624,36 @@ chưa nằm trong T25; lịch sử hồ sơ dùng GET applications/{id} hiện c
 - `GET /reports/ai-agreement?from=&to=` → tỉ lệ đồng ý với AI
 - `GET /reports/export.xlsx?...`
 
+### Contract T45 · Báo cáo AI có duyệt
+
+VERIFIED: hợp đồng tại [spec 11](11-ai-report-approval.md). Tám route dưới
+`/report-drafts` chỉ dành cho admin/lead đang hoạt động; session/CSRF cho mutation,
+phản hồi thành công `no-store`. Recruiter và token dịch vụ không đọc được nháp.
+
+| Phương thức, đường dẫn | Body hoặc phản hồi |
+|---|---|
+| `GET /report-drafts?page=1&page_size=20` | `{items,total}`, page_size tối đa 100 |
+| `GET /report-drafts/options` | Quản lý nhận email đang hoạt động và `telegram_enabled` |
+| `POST /report-drafts` | `{kind: daily|weekly, report_date?: YYYY-MM-DD}`; 202 |
+| `GET /report-drafts/{report_id}` | Snapshot, nhận xét hiện tại/gốc AI, revision, duyệt và trạng thái từng đích |
+| `PATCH /report-drafts/{report_id}` | `{expected_revision,text}`; tăng revision |
+| `POST /report-drafts/{report_id}/regenerate` | `{expected_revision}`; 202, tăng revision |
+| `POST /report-drafts/{report_id}/approve` | `{expected_revision,email_recipient_ids,send_telegram}` |
+| `POST /report-drafts/{report_id}/retry` | `{delivery_id}`; chỉ lỗi xác định chưa gửi |
+
+Ít nhất một đích, tối đa 50 người nhận email; không nhận địa chỉ tự nhập hoặc
+Chat ID. Snapshot chỉ có bảy tổng số trong spec 11, `definition_status: draft`.
+Tạo cùng loại/kỳ dùng lại bản đã chốt. Stale revision hoặc thay bản đã duyệt
+trả 409; duyệt lại cùng revision/đích không tạo thêm bản gửi. Nội dung sai guard
+hoặc schema trả 422, không phản chiếu đầu vào. `report_date` nếu có dùng mốc
+18:00 giờ Việt Nam; tuần luôn là tuần thứ Hai–Chủ nhật đã kết thúc.
+
+Hai route `POST /integrations/reports/{report_id}/claim` và `…/receipt` chỉ
+nhận Bearer scope `reports:deliver`, bảo trợ còn quyền quản lý, bản đã duyệt
+và đúng outbox event/revision. Claim nhận `{delivery_id,revision}`; receipt
+thêm `outcome: sent|failed|uncertain`, `telegram_message_id` khi sent. Scope
+này không cấp quyền xem nháp, sửa nội dung, đổi đích hoặc duyệt báo cáo.
+
 ### Contract T26
 
 Năm endpoint cùng query model: `from` và `to` bắt buộc dạng YYYY-MM-DD;
@@ -693,3 +750,21 @@ Chi tiết công thức và các mặc định chưa được nghiệp vụ duy�
 
 ASSUMED: chi tiết thời hạn và bằng chứng tại câu hỏi #105–#108. Đây là cơ chế
 theo spec sản phẩm, không phải xác nhận pháp lý cho triển khai thật.
+
+## T41/T44 · Lịch Google và CV cần kiểm tra
+
+VERIFIED: người dùng duyệt ngày 2026-12-06. Response mới `Cache-Control: no-store`;
+kiểm quyền trên DB ở mỗi thao tác. Cookie/CSRF và token dịch vụ giữ riêng.
+
+| Method / path (sau `/api/v1`) | Hợp đồng |
+|---|---|
+| GET `/cv-review?page=&page_size=&reason=` | CV failed, trang 1–100 phần tử, xếp ngày nhận/id; reason identity/privacy/unreadable/processing. Recruiter chỉ thấy Job có quyền hoặc file riêng không gắn Job; admin/lead theo quyền hiện hành. List chỉ có metadata. |
+| GET `/cv-review/{file_id}` | Original/review text và hồ sơ trùng được phép truy cập; ghi audit. Không công bố danh tính ngoài phạm vi. |
+| POST `/cv-review/{file_id}/identity-check` | `{text?: string|null}` tối đa 200.000 ký tự; kiểm liên hệ local, không gọi AI/ghi hồ sơ. |
+| POST `/cv-review/{file_id}/retry` | `{expected_revision,text?,candidate_id?,confirm_identity?}`. File còn failed, revision đúng; hồ sơ khớp cần đúng target và xác nhận. Trả 202 `{id,status,review_revision}`; commit trước publish worker. |
+| GET `/interviews/{interview_id}/calendar` | Quyền Job; status disabled/not_synced/pending/synced/failed, meeting_url và revision. Failed gồm lần gửi lỗi đang chờ tự thử lại. |
+| POST `/interviews/{interview_id}/calendar/retry` | Quyền Job/CSRF; không thêm bản giao khi đã pending; tăng revision khi gửi lại. |
+| GET `/integrations/calendar/interviews/{interview_id}` | Bearer `calendar:sync` và quyền Job của sponsor; UUID, thời gian, vòng, cờ hủy, Google ID tất định, đường dẫn hồ sơ. Cho phép đọc lịch đã hủy để gỡ sự kiện. |
+| POST `/integrations/calendar/interviews/{interview_id}/receipt` | Cùng scope/quyền; `{delivery_id,revision,google_event_id,cancelled?,meeting_url?}`. Cờ hủy mặc định false, phải khớp trạng thái hiện tại; khi hủy link phải null. Đúng outbox/interview/ID Google; bản cũ trả `{applied:false}`. Không sửa stage/ứng viên. |
+
+Chi tiết dữ liệu, quyền và vận hành: [spec 10](10-cv-review-calendar.md).

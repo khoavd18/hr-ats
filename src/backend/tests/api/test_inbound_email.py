@@ -99,6 +99,36 @@ def count(session, model):
     return session.scalar(select(func.count()).select_from(model))
 
 
+def test_email_contact_claim_cannot_replace_existing_candidate(runtime, db_session, email_outbox):
+    person = runtime.records.candidate
+    person.email = "existing-intake@example.invalid"
+    person.skills = ["original"]
+    db_session.commit()
+    before = count(db_session, Candidate)
+    runtime.messages.append(
+        mail(
+            f"Ứng tuyển {inbound.job_code(runtime.records.job.id)}",
+            [
+                (
+                    "revision.docx",
+                    cv_docx(
+                        "Họ tên: Nhân vật sửa giả\nEmail: replacement-intake@example.invalid\n"
+                        "Email: existing-intake@example.invalid\nKỹ năng: replacement"
+                    ),
+                )
+            ],
+        )
+    )
+    inbound.poll_inbox.run()
+    file = db_session.scalars(select(CvFile)).one()
+    db_session.refresh(person)
+    assert file.status == ProcessingStatus.failed and file.candidate_id is None
+    assert file.error and "kiểm tra" in file.error
+    assert person.email == "existing-intake@example.invalid" and person.skills == ["original"]
+    assert count(db_session, Candidate) == before
+    assert not email_outbox
+
+
 def test_two_attachments_replay_and_no_attachments_are_recorded(
     runtime, db_session, email_outbox, caplog
 ):

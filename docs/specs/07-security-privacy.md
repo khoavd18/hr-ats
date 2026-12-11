@@ -6,6 +6,15 @@ Scope và quyền hiện hành của tài khoản bảo trợ đều được ki
 của trình duyệt vẫn yêu cầu session và CSRF hiện hành. Audit chỉ giữ ID
 token, scope và kết quả cấp quyền.
 
+T41/T44 (VERIFIED: người dùng duyệt 2026-12-06): xem [spec 10](10-cv-review-calendar.md).
+Text hiệu chỉnh là dữ liệu CV và phải qua guard PII như file gốc. Khớp email từ
+nguồn nhận tự động chỉ được cập nhật hồ sơ sau khi HR xác nhận đúng target,
+worker kiểm lại danh tính và quyền hiện hành; không suy diễn consent. Google
+chỉ nhận metadata lịch tối thiểu, không có liên hệ/CV/ghi chú. Freeze hồ sơ xóa
+link Meet ngay, ghi outbox gỡ lịch kể cả khi endpoint đang tạm tắt; receipt cũ
+không thể ghi lại link. OAuth chỉ ở credential n8n, scope ATS `calendar:sync`
+không cấp quyền upload CV, đổi stage hoặc gửi email.
+
 CV là dữ liệu cá nhân, thuộc phạm vi Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP. Phần pháp lý cần pháp chế xác nhận trước khi chạy thật; code phải sẵn các cơ chế dưới đây.
 
 ## Phân quyền
@@ -22,6 +31,7 @@ CV là dữ liệu cá nhân, thuộc phạm vi Luật Bảo vệ dữ liệu c�
 | Quản lý mẫu email, đơn vị tuyển | Có | Có | Không |
 | Quản lý user, yêu cầu xoá dữ liệu, audit log | Có | Không | Không |
 | Báo cáo | Cả team | Cả team | Của mình |
+| Nháp báo cáo AI: xem/sửa/duyệt/gửi lại (T45) | Có | Có | Không |
 Kiểm tra quyền ở tầng service (hàm `authorize(user, action, resource)`), có test cho từng ô của bảng.
 T16: `cv_bank.search` chỉ trả DTO tóm tắt không có liên hệ, raw CV hoặc Job
 membership; không cấp quyền file/chi tiết. Gợi ý kiểm owner/member Job từ DB,
@@ -34,6 +44,24 @@ owner/member từ DB như jobs.view trước khi áp dụng body. Danh sách Job
 ngay trong SQL, bao gồm total. `/jobs/options` chỉ trả id/name user/đơn vị đang
 hoạt động cho form; không trả email, liên hệ hay quyền quản trị. Quản lý đơn vị
 vẫn chỉ admin/lead. Chi tiết mặc định chưa chốt tại câu hỏi #52.
+
+### T45 · Ranh giới báo cáo đã duyệt
+
+VERIFIED: AI chỉ nhận bảy tổng số nguyên không âm theo [spec 11](11-ai-report-approval.md),
+không tên người/Job, CV hoặc liên hệ. AI chọn các câu trung tính được kiểm khớp
+snapshot, không đặt ngưỡng hay sinh số liệu mới. Nhận xét do quản lý sửa có guard
+liên hệ/URL/markup/marker danh tính, tối đa 2000 ký tự; guard là quy tắc, không
+phải NER hoàn chỉnh. HR vẫn chịu trách nhiệm kiểm nội dung trước khi duyệt.
+
+Approval và outbox cùng transaction, publish sau commit; snapshot/revision đã
+duyệt không sửa được. Sender kiểm lại quyền người duyệt/người nhận và nội dung.
+Chặn báo cáo T28 hoặc event `report.daily_ready` cũ không có approval. Audit chỉ
+giữ ID/revision/số đích, không nhận xét, địa chỉ hoặc provider output.
+
+Token `reports:deliver` chỉ claim/receipt bản đã duyệt; tài khoản bảo trợ phải
+còn active và admin/lead. Webhook W4 chỉ có ID báo cáo/revision, n8n lấy đúng
+nội dung đã duyệt sau claim. Lỗi timeout hoặc trạng thái không chắc chắn không
+được tự gửi lại; không hứa exactly-once qua SMTP/Telegram.
 
 ## Dữ liệu cá nhân
 - Không gửi email/SĐT gốc cho LLM (xem `04` bước 2). Chấm điểm và embedding chỉ dùng `anonymized_text`.

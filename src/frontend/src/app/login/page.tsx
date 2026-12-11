@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,6 +70,11 @@ export default function LoginPage() {
           <Button type="submit" className="w-full" disabled={pending}>
             {pending ? t("auth.signingIn") : t("auth.login")}
           </Button>
+          <div className="text-center">
+            <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+              {t("auth.forgotLink")}
+            </Link>
+          </div>
         </form>
       </section>
     </main>

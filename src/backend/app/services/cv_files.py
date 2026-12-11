@@ -75,6 +75,8 @@ def _readable_file(session: Session, actor: User, cv_file: CvFile) -> CvFile:
         raise AppError("NOT_FOUND", "Không tìm thấy tệp CV.", 404)
     if cv_file.candidate_id is not None:
         eligible_candidate(session, cv_file.candidate_id, lock=True)
+    if cv_file.review_candidate_id is not None:
+        eligible_candidate(session, cv_file.review_candidate_id, lock=True)
     authorize(actor, "cv_files.view", cv_file, session=session)
     return cv_file
 

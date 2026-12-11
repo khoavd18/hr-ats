@@ -350,6 +350,44 @@ def test_empty_docx_has_specified_error() -> None:
         extract_text(output.getvalue(), DOCX_MIME)
 
 
+def test_excessive_pdf_blocks_stop_before_quadratic_layout(monkeypatch):
+    monkeypatch.setattr(extract, "MAX_LAYOUT_BLOCKS", 2, raising=False)
+    blocks = [extract._Block(0, i * 20, 100, i * 20 + 10, "Synthetic paragraph") for i in range(3)]
+    with pytest.raises(ExtractionError):
+        extract._reading_order(blocks)
+
+
+def test_extracted_text_budget_is_enforced_for_digital_pdf(monkeypatch):
+    monkeypatch.setattr(extract, "MAX_EXTRACTED_CHARS", 20, raising=False)
+    with pytest.raises(ExtractionError):
+        extract_text(pdf_bytes("Synthetic professional paragraph " * 3), "application/pdf")
+
+
+def test_pdf_span_budget_is_checked_before_layout(monkeypatch):
+    monkeypatch.setattr(extract, "MAX_PDF_SPANS", 2)
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        for row in range(3):
+            page.insert_text((30, 40 + row * 40), "Synthetic professional paragraph " * 2)
+        data = doc.tobytes()
+    with pytest.raises(ExtractionError) as error:
+        extract_text(data, "application/pdf")
+    assert error.value.code == "CV_TOO_COMPLEX"
+
+
+def test_layout_rejects_excessive_gutter_candidates(monkeypatch):
+    monkeypatch.setattr(extract, "MAX_LAYOUT_GUTTERS", 1)
+    blocks = [extract._Block(x, 0, x + 10, 10, "Synthetic text") for x in (0, 1, 100, 101)]
+    with pytest.raises(ExtractionError):
+        extract._reading_order(blocks)
+
+
+def test_cv_worker_has_a_soft_deadline_and_a_bounded_hard_deadline():
+    from app.workers.tasks import process_cv_file
+
+    assert 0 < process_cv_file.soft_time_limit < process_cv_file.time_limit <= 300
+
+
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="T08: Tesseract is not installed")
 @pytest.mark.parametrize("label", SCANS, ids=lambda label: label.id)
 def test_committed_scan_really_extracts_labeled_email_with_tesseract(label: CVLabel) -> None:

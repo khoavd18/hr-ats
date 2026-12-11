@@ -9,12 +9,16 @@ from app.schemas.reports import (
     AgreementReport,
     FunnelReport,
     RecruitersReport,
+    RejectionsReport,
     ReportInput,
+    SourcesReport,
+    SourcesReportInput,
     SummaryReport,
 )
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 Params = Annotated[ReportInput, Query()]
+SourceParams = Annotated[SourcesReportInput, Query()]
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -40,6 +44,18 @@ def recruiters(params: Params, response: Response, session: DB, actor: CurrentUs
 def ai_agreement(params: Params, response: Response, session: DB, actor: CurrentUser):
     response.headers["Cache-Control"] = "no-store"
     return service.agreement(session, actor, params)
+
+
+@router.get("/rejections", response_model=RejectionsReport)
+def rejections(params: Params, response: Response, session: DB, actor: CurrentUser):
+    response.headers["Cache-Control"] = "no-store"
+    return service.rejections(session, actor, params)
+
+
+@router.get("/sources", response_model=SourcesReport)
+def sources(params: SourceParams, response: Response, session: DB, actor: CurrentUser):
+    response.headers["Cache-Control"] = "no-store"
+    return service.sources(session, actor, params)
 
 
 @router.get(

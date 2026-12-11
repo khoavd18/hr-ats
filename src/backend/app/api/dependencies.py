@@ -1,4 +1,6 @@
+from ipaddress import ip_address
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, Request
 from sqlalchemy import func, select
@@ -15,6 +17,13 @@ DB = Annotated[Session, Depends(get_session)]
 Config = Annotated[Settings, Depends(get_settings)]
 
 
+def client_ip(request: Request) -> str | None:
+    try:
+        return str(ip_address(request.client.host)) if request.client else None
+    except ValueError:
+        return None
+
+
 def require_csrf(request: Request, settings: Config) -> str:
     origin = request.headers.get("origin")
     if origin is not None and origin != settings.frontend_origin:
@@ -28,16 +37,21 @@ def require_csrf(request: Request, settings: Config) -> str:
 CSRF = Annotated[str, Depends(require_csrf)]
 
 
-def current_user(request: Request, session: DB, settings: Config) -> User:
+def current_auth(request: Request, session: DB, settings: Config) -> tuple[User, UUID]:
     unsafe = request.method not in {"GET", "HEAD", "OPTIONS"}
     csrf = require_csrf(request, settings) if unsafe else None
     if unsafe and request.url.path.startswith("/api/v1/users"):
         # Acquire before locking the actor: two admins editing each other cannot deadlock.
         session.execute(select(func.pg_advisory_xact_lock(70404)))
-    user, _ = authenticate(
+    user, claims = authenticate(
         session, request.cookies.get("access_token"), "access", settings, csrf=csrf, lock=unsafe
     )
-    return user
+    return user, UUID(claims["sid"])
 
 
+def current_user(auth_context: Annotated[tuple[User, UUID], Depends(current_auth)]) -> User:
+    return auth_context[0]
+
+
+CurrentAuth = Annotated[tuple[User, UUID], Depends(current_auth)]
 CurrentUser = Annotated[User, Depends(current_user)]

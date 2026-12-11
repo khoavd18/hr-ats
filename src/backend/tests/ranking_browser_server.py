@@ -5,13 +5,13 @@ Run with ``uv run python -m tests.ranking_browser_server``. Creating
 """
 
 import os
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import uvicorn
@@ -23,7 +23,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import BACKEND_ROOT, BACKEND_VAR_DIR, Settings, get_settings
 from app.core.db import build_engine, get_engine
+from tests.calendar_browser_receiver import FakeCalendar
 from tests.integration_browser_receiver import fake_integration_receiver
+from tests.report_browser_receiver import FakeReport
 
 
 def seed_bank(session: Session, directory: str) -> None:
@@ -98,8 +100,13 @@ def main() -> None:
         raise RuntimeError("Remove the previous T14 stop file before starting")
     url = url.set(host="127.0.0.1", database=name)
     with (
-        fake_integration_receiver() as (integration_origin, integration_secret),
-        TemporaryDirectory(prefix="hr_ats_t14_") as directory,
+        FakeCalendar() as calendar,
+        FakeReport() as report,
+        fake_integration_receiver(calendar=calendar, report=report) as (
+            integration_origin,
+            integration_secret,
+        ),
+        TemporaryDirectory(prefix="hr_ats_t14_", dir=BACKEND_VAR_DIR) as directory,
         psycopg.connect(
             **url.set(database="postgres").translate_connect_args(
                 database="dbname", username="user"
@@ -132,6 +139,7 @@ def main() -> None:
 
         engine = build_engine(get_settings().database_url)
         done = Event()
+        delivery = None
         try:
             with engine.begin() as connection:
                 config = Config(str(BACKEND_ROOT / "alembic.ini"))
@@ -153,6 +161,7 @@ def main() -> None:
                     ("t33", UserRole.admin),
                     ("t33-outsider", UserRole.recruiter),
                     ("t38", UserRole.admin),
+                    ("report-approval", UserRole.admin),
                 ):
                     session.add(
                         User(
@@ -167,19 +176,94 @@ def main() -> None:
                 from app.scripts.seed import seed_catalog
 
                 seed_catalog(session)
+                from tests.upgrade_browser_data import seed_upgrade
+
+                upgrade_info = seed_upgrade(session, directory, calendar)
+                from sqlalchemy import select
+
+                from app.models.integrations import WebhookEndpoint
+                from app.services.integration_events import PATHS
+                from app.services.integration_tokens import issue_token
+
+                sponsor = session.scalar(
+                    select(User).where(User.email == "browser-report-approval@example.invalid")
+                )
+                assert sponsor is not None
+                _, report_token = issue_token(
+                    session, sponsor.id, ["reports:deliver"], datetime.now(UTC) + timedelta(days=1)
+                )
+                report.configure(report_token)
+                session.add(WebhookEndpoint(id=uuid4(), path=PATHS["daily-report"], enabled=True))
+                session.commit()
             app = create_app()
 
             @app.post("/__e2e__/follow-up", status_code=204, include_in_schema=False)
             def run_followup(actor: CurrentUser) -> None:
                 generate_followup_tasks.delay()
 
+            @app.get("/__e2e__/upgrade-info", include_in_schema=False)
+            def upgrade_fixture(actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                return upgrade_info
+
+            @app.get("/__e2e__/calendar-state/{interview_id}", include_in_schema=False)
+            def calendar_fixture(interview_id: UUID, actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                return calendar.snapshot(interview_id)
+
+            @app.get("/__e2e__/report-deliveries", include_in_schema=False)
+            def report_fixture(actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                return report.snapshot()
+
+            from app.schemas.users import InputModel
+
+            class ReportFailure(InputModel):
+                fail: bool
+
+            @app.post("/__e2e__/report-failure", status_code=204, include_in_schema=False)
+            def report_failure(body: ReportFailure, actor: CurrentUser):
+                from app.core.errors import AppError
+
+                if actor.role != UserRole.admin:
+                    raise AppError("FORBIDDEN", "Chỉ dùng cho kiểm thử quản trị.", 403)
+                with report.lock:
+                    report.fail_next = body.fail
+
+            def deliver_calendar_events():
+                from app.workers.integration_webhooks import deliver_next
+
+                while not done.wait(0.2):
+                    with Session(engine) as session:
+                        if not deliver_next(session, get_settings(), datetime.now(UTC)):
+                            continue
+
+            delivery = Thread(target=deliver_calendar_events, daemon=True)
+            delivery.start()
+
             server = uvicorn.Server(
-                uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False)
+                uvicorn.Config(
+                    app,
+                    host="127.0.0.1",
+                    port=8000,
+                    access_log=False,
+                    timeout_graceful_shutdown=10,
+                )
             )
 
             def watch_stop() -> None:
                 while not done.wait(0.2):
                     if stop_file.exists():
+                        done.set()
                         server.should_exit = True
                         return
 
@@ -188,6 +272,8 @@ def main() -> None:
             server.run()
         finally:
             done.set()
+            if delivery is not None:
+                delivery.join(timeout=35)
             engine.dispose()
             get_engine(get_settings().database_url).dispose()
             # The identifier is created above in this process, never accepted from input.

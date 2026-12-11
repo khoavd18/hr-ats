@@ -13,20 +13,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const { user, loading, error, reload } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const isPublicAuth =
+    pathname === "/login" || pathname === "/forgot-password" || pathname === "/reset-password";
   const isLogin = pathname === "/login";
   const forbidden = pathname.startsWith("/settings") && user?.role === "recruiter";
   useEffect(() => {
     if (loading || error) return;
-    if (!user && !isLogin) {
+    if (!user && !isPublicAuth) {
       router.replace(
         applicationPath.test(pathname) ? `/login?next=${encodeURIComponent(pathname)}` : "/login",
       );
     }
-    if (user && (isLogin || forbidden)) {
+    if (user && (isPublicAuth || forbidden)) {
       const next = isLogin ? new URLSearchParams(window.location.search).get("next") : null;
       router.replace(next && applicationPath.test(next) ? next : "/");
     }
-  }, [user, loading, error, isLogin, forbidden, router, pathname]);
+  }, [user, loading, error, isLogin, isPublicAuth, forbidden, router, pathname]);
 
   if (loading)
     return (
@@ -34,7 +36,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         {t("common.loading")}
       </p>
     );
-  if (error && !isLogin) {
+  if (error && !isPublicAuth) {
     return (
       <div className="space-y-4 p-10">
         <p role="alert">{error}</p>
@@ -42,7 +44,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (isLogin) return user ? null : children;
+  if (isPublicAuth) return user ? null : children;
   if (!user || forbidden) return null;
   return <AppShell>{children}</AppShell>;
 }

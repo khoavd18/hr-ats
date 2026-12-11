@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.email.sources import InboundChannel
 from app.models.enums import ActivityType, ApplicationStage
 
 
@@ -123,3 +124,62 @@ class RecruiterMetrics(BaseModel):
 class RecruitersReport(BaseModel):
     period: ReportPeriod
     items: list[RecruiterMetrics]
+
+
+RejectionCode = Literal[
+    "missing_skills",
+    "missing_experience",
+    "salary_mismatch",
+    "no_response",
+    "hiring_unit_declined",
+    "other",
+]
+
+
+class RejectionReasonBucket(BaseModel):
+    code: RejectionCode
+    count: int = 0
+    share: float | None = None
+
+
+class RejectionsReport(BaseModel):
+    period: ReportPeriod
+    total: int = 0
+    unclassified: int = 0
+    items: list[RejectionReasonBucket]
+
+
+class SourcesReportInput(BaseModel):
+    """Mailbox-wide period input; rejects recruiter/job filters that do not apply."""
+
+    model_config = {"extra": "forbid"}
+
+    from_date: date = Field(alias="from")
+    to_date: date = Field(alias="to")
+
+    @field_validator("from_date", "to_date", mode="before")
+    @classmethod
+    def calendar_date(cls, value):
+        if isinstance(value, str) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError("Expected YYYY-MM-DD")
+        return value
+
+    @model_validator(mode="after")
+    def ordered_dates(self) -> Self:
+        if self.from_date == date.min or not 1 <= (self.to_date - self.from_date).days <= 366:
+            raise ValueError("Expected a reporting period of 1 to 366 days")
+        return self
+
+
+class InboundSourceBucket(BaseModel):
+    channel: InboundChannel
+    processed: int = 0
+    ignored: int = 0
+    share: float | None = None
+
+
+class SourcesReport(BaseModel):
+    period: ReportPeriod
+    total_processed: int = 0
+    total_ignored: int = 0
+    items: list[InboundSourceBucket]

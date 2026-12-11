@@ -24,19 +24,24 @@ from app.models import (
     DataRequest,
     EmailMessage,
     EmailTemplate,
+    IntegrationEvent,
     Interview,
     JobMember,
     Offer,
     Placement,
+    ReportDelivery,
+    ReportDraft,
     StageEvent,
     Task,
+    User,
+    UserSession,
     WebhookEndpoint,
 )
 from app.models.enums import ApplicationStage, ProcessingStatus
 from app.models.users import UserRole
 from app.services.integration_tokens import SERVICE_SCOPES, issue_token
 from app.storage import LocalStorage
-from app.workers import email, tasks
+from app.workers import email, reports, tasks
 from app.workers.integration_webhooks import deliver_integration_webhooks
 from tests.api.test_pipeline import seed_records
 from tests.auth_helpers import csrf_headers
@@ -128,6 +133,23 @@ CASES = [
     Case("upload-bank", "POST", "/cv-files", "all"),
     Case("cv-status", "GET", "/cv-files/{cv_file_id}"),
     Case("cv-download", "GET", "/cv-files/{cv_file_id}/download"),
+    Case("cv-review-list", "GET", "/cv-review", "all"),
+    Case("cv-review-detail", "GET", "/cv-review/{file_id}"),
+    Case(
+        "cv-review-check",
+        "POST",
+        "/cv-review/{file_id}/identity-check",
+        body={"text": "Kỹ năng: Python"},
+    ),
+    Case(
+        "cv-review-retry",
+        "POST",
+        "/cv-review/{file_id}/retry",
+        body={"expected_revision": 0},
+        status=202,
+    ),
+    Case("calendar-status", "GET", "/interviews/{interview_id}/calendar"),
+    Case("calendar-retry", "POST", "/interviews/{interview_id}/calendar/retry"),
     Case("units-list", "GET", "/hiring-units", "manager"),
     Case(
         "unit-create",
@@ -168,6 +190,7 @@ CASES = [
         {"application_id": "$application_id"},
     ),
     Case("mailbox", "GET", "/settings/mailbox", "manager"),
+    Case("operations-status", "GET", "/settings/operations", "admin"),
     Case("integration-settings", "GET", "/settings/integrations", "admin"),
     Case("integration-toggle", "PUT", "/settings/integrations/{kind}", "admin", {"enabled": True}),
     Case("integration-test", "POST", "/settings/integrations/{kind}/test", "admin", status=202),
@@ -177,7 +200,76 @@ CASES = [
     Case(
         "service-summary", "GET", "/integrations/reports/summary", "service", params=REPORT_PERIOD
     ),
+    Case("draft-list", "GET", "/report-drafts", "manager"),
+    Case("draft-options", "GET", "/report-drafts/options", "manager"),
+    Case("draft-create", "POST", "/report-drafts", "manager", {"kind": "daily"}, status=202),
+    Case("draft-detail", "GET", "/report-drafts/{report_id}", "manager"),
+    Case(
+        "draft-edit",
+        "PATCH",
+        "/report-drafts/{report_id}",
+        "manager",
+        {"expected_revision": 1, "text": "Cần xem lại tiến độ trong kỳ."},
+    ),
+    Case(
+        "draft-regenerate",
+        "POST",
+        "/report-drafts/{report_id}/regenerate",
+        "manager",
+        {"expected_revision": 1},
+        status=202,
+    ),
+    Case(
+        "draft-approve",
+        "POST",
+        "/report-drafts/{report_id}/approve",
+        "manager",
+        {"expected_revision": 1, "email_recipient_ids": ["$report_recipient_id"]},
+    ),
+    Case(
+        "draft-retry",
+        "POST",
+        "/report-drafts/{report_id}/retry",
+        "manager",
+        {"delivery_id": "$report_delivery_id"},
+    ),
+    Case(
+        "service-report-claim",
+        "POST",
+        "/integrations/reports/{report_id}/claim",
+        "service",
+        {"delivery_id": "$report_event_id", "revision": 1},
+    ),
+    Case(
+        "service-report-receipt",
+        "POST",
+        "/integrations/reports/{report_id}/receipt",
+        "service",
+        {
+            "delivery_id": "$report_event_id",
+            "revision": 1,
+            "outcome": "sent",
+            "telegram_message_id": 123,
+        },
+    ),
     Case("service-cv", "POST", "/integrations/cv-files", "service", status=403),
+    Case(
+        "service-calendar-state",
+        "GET",
+        "/integrations/calendar/interviews/{interview_id}",
+        "service",
+    ),
+    Case(
+        "service-calendar-receipt",
+        "POST",
+        "/integrations/calendar/interviews/{interview_id}/receipt",
+        "service",
+        {
+            "delivery_id": "$calendar_delivery_id",
+            "revision": 1,
+            "google_event_id": "$google_event_id",
+        },
+    ),
     Case("email-list", "GET", "/email-messages", params={"application_id": "$application_id"}),
     Case(
         "email-choices",
@@ -220,6 +312,14 @@ CASES = [
         status=201,
     ),
     Case("user-edit", "PATCH", "/users/{other_id}", "admin", {"role": "lead"}),
+    Case(
+        "user-reset-password",
+        "POST",
+        "/users/{other_id}/reset-password",
+        "admin",
+        {"new_password": "synthetic-admin-reset-password"},
+        status=204,
+    ),
     Case("retention", "GET", "/settings/retention", "admin"),
     Case("requests-list", "GET", "/data-requests", "admin"),
     Case(
@@ -256,6 +356,19 @@ CASES = [
     Case("interview-edit", "PATCH", "/interviews/{interview_id}", body={"result": "pass"}),
     Case("interview-cancel", "POST", "/interviews/{interview_id}/cancel", status=204),
     Case("interview-ics", "GET", "/interviews/{interview_id}/ics"),
+    Case("interview-scorecards-list", "GET", "/interviews/{interview_id}/scorecards"),
+    Case(
+        "interview-scorecard-upsert",
+        "PUT",
+        "/interviews/{interview_id}/scorecards/me",
+        body={
+            "recommendation": "yes",
+            "overall_score": 4,
+            "criteria_scores": [{"criterion": "Chuyên môn", "score": 4}],
+        },
+    ),
+    Case("report-rejections", "GET", "/reports/rejections", "all", params=REPORT_PERIOD),
+    Case("report-sources", "GET", "/reports/sources", "manager", params=REPORT_PERIOD),
     Case(
         "offer-create",
         "POST",
@@ -355,6 +468,16 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         settings.integration_webhooks_enabled = True
         db_session.add(WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/overdue", enabled=True))
         monkeypatch.setattr(deliver_integration_webhooks, "delay", Mock())
+    if case.name.startswith(("calendar-", "service-calendar")):
+        settings.integration_webhooks_enabled = True
+        monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
+        db_session.add(WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/calendar", enabled=True))
+    if case.name.startswith("service-report-"):
+        settings.integration_webhooks_enabled = True
+        monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
+        db_session.add(
+            WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/daily-report", enabled=True)
+        )
     app.dependency_overrides[get_settings] = lambda: settings
     cv_file = CvFile(
         candidate_id=records.candidate.id,
@@ -365,7 +488,11 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         sha256=uuid4().hex,
         mime_type="application/pdf",
         size_bytes=len(PDF),
-        status=ProcessingStatus.done,
+        status=ProcessingStatus.failed
+        if case.name.startswith("cv-review-")
+        else ProcessingStatus.done,
+        processing_code="CV_PROCESSING_FAILED" if case.name.startswith("cv-review-") else None,
+        extracted_text="Chức danh: Lập trình viên giả\nKỹ năng: Python",
     )
     template = EmailTemplate(
         key="matrix", name="Mẫu giả", subject="Thư giả", body="Chào {{ candidate_name }}"
@@ -394,6 +521,11 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
     )
     db_session.add_all([cv_file, template, interview, offer, task, request, event])
     db_session.flush()
+    calendar_delivery_id = None
+    if case.name.startswith(("calendar-", "service-calendar")):
+        from app.services.calendar_sync import queue_calendar
+
+        calendar_delivery_id = queue_calendar(db_session, interview)
     message = EmailMessage(
         application_id=records.application.id,
         template_id=template.id,
@@ -406,6 +538,58 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
     db_session.add(message)
     if case.name == "placement-edit":
         db_session.add(placement)
+    report_id = report_recipient_id = report_delivery_id = report_event_id = None
+    if case.name.startswith(("draft-", "service-report-")):
+        from hr_ats_ai.report_narrative import EMPTY_REPORT_TEXT, SNAPSHOT_KEYS
+
+        from app.services.report_delivery import prepare_deliveries
+
+        report_manager = User(
+            email="matrix-report-manager@example.invalid",
+            full_name="Quản lý báo cáo giả",
+            role=UserRole.admin,
+            password_hash="synthetic-unused",
+        )
+        db_session.add(report_manager)
+        db_session.flush()
+        approved = case.name == "draft-retry" or case.name.startswith("service-report-")
+        report = ReportDraft(
+            kind="daily",
+            from_date=date(2026, 11, 1),
+            to_date=date(2026, 11, 2),
+            as_of=datetime.now(UTC),
+            snapshot={key: 0 for key in SNAPSHOT_KEYS},
+            status="approved" if approved else "ready",
+            text=EMPTY_REPORT_TEXT,
+            ai_text=EMPTY_REPORT_TEXT,
+            ai_model="fake",
+            ai_prompt_version="v1",
+            approved_by=report_manager.id if approved else None,
+            approved_at=datetime.now(UTC) if approved else None,
+            approved_revision=1 if approved else None,
+        )
+        db_session.add(report)
+        db_session.flush()
+        report_id, report_recipient_id = report.id, report_manager.id
+        if approved:
+            telegram = case.name.startswith("service-report-")
+            prepare_deliveries(
+                db_session,
+                report,
+                report_manager,
+                [] if telegram else [report_manager.id],
+                telegram,
+            )
+            delivery = db_session.scalar(
+                select(ReportDelivery).where(ReportDelivery.report_id == report.id)
+            )
+            report_delivery_id, report_event_id = delivery.id, delivery.integration_event_id
+            if case.name == "draft-retry":
+                delivery.status = "failed"
+                report_mail = db_session.get(EmailMessage, delivery.email_message_id)
+                report_mail.status, report_mail.scheduled_for = "failed", None
+            elif case.name == "service-report-receipt":
+                delivery.status = "sending"
     db_session.commit()
     published = Mock()
     for task_object in (
@@ -413,6 +597,7 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         tasks.score_application,
         tasks.rescore_job,
         email.send_email_message,
+        reports.generate_report_draft,
     ):
         monkeypatch.setattr(task_object, "apply_async", published)
     csrf = security.new_csrf(settings)
@@ -424,8 +609,26 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         db_session.commit()
         service_auth = {"Authorization": f"Bearer {token}"}
     elif scope != "anonymous":
+        user_session = UserSession(
+            user_id=account.id,
+            refresh_version=0,
+            device_label="Matrix Test",
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+        )
+        db_session.add(user_session)
+        db_session.commit()
         client.cookies.set("csrf_token", csrf)
-        client.cookies.set("access_token", security.encode_token(account, "access", csrf, settings))
+        client.cookies.set(
+            "access_token",
+            security.encode_token(
+                account,
+                "access",
+                csrf,
+                settings,
+                session_id=user_session.id,
+                session_version=0,
+            ),
+        )
     if scope == "inactive":
         account.is_active = False
         db_session.commit()
@@ -439,6 +642,9 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         "other_id": str(records.other.id),
         "new_owner_id": str(account.id if scope != "owner" else records.other.id),
         "cv_file_id": str(cv_file.id),
+        "file_id": str(cv_file.id),
+        "calendar_delivery_id": str(calendar_delivery_id),
+        "google_event_id": "ats" + interview.id.hex,
         "template_id": str(template.id),
         "message_id": str(message.id),
         "interview_id": str(interview.id),
@@ -449,6 +655,10 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         "consent_at": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
         "scheduled_at": interview.scheduled_at.isoformat(),
         "kind": "overdue",
+        "report_id": str(report_id),
+        "report_recipient_id": str(report_recipient_id),
+        "report_delivery_id": str(report_delivery_id),
+        "report_event_id": str(report_event_id),
     }
     return ids, records, published, service_auth
 
@@ -469,7 +679,19 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
         expected = case.status if scope == "integration" else 401
     elif scope == "integration":
         expected = 401
-    models = (Activity, AuditLog, Application, Candidate, CvFile, EmailMessage, Task, DataRequest)
+    models = (
+        Activity,
+        AuditLog,
+        Application,
+        Candidate,
+        CvFile,
+        EmailMessage,
+        Task,
+        DataRequest,
+        ReportDraft,
+        ReportDelivery,
+        IntegrationEvent,
+    )
     before = [db_session.scalar(select(func.count()).select_from(model)) for model in models]
     old_name, old_title, old_owner = (
         records.candidate.full_name,
@@ -526,6 +748,8 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
             )
     elif case.name in {"jobs-list", "tasks-list", "interviews-list"}:
         assert response.json()["total"] == (0 if scope in {"outsider", "revoked"} else 1)
+    elif case.name == "cv-review-list":
+        assert response.json()["total"] == int(scope in {"admin", "lead", "owner", "member"})
     elif (
         case.name.startswith("report-")
         and scope not in {"admin", "lead"}

@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { QueryFeedback } from "@/components/query-feedback";
 import { ReportFunnel, DailyCVChart } from "@/components/report-charts";
 import { AgreementCard, RecruiterTable, ReportMetrics } from "@/components/report-metrics";
+import { InboundSourcesCard } from "@/components/inbound-sources-card";
+import { RejectionReasonsCard } from "@/components/rejection-reasons-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
@@ -32,7 +35,7 @@ export function Reports() {
     <ReportsView
       key={`${user.id}:${user.role}`}
       userId={user.id}
-      team={user.role !== "recruiter"}
+      team={user.role === "admin" || user.role === "lead"}
     />
   ) : null;
 }
@@ -134,13 +137,22 @@ function ReportsView({ userId, team }: { userId: string; team: boolean }) {
         title={t("nav.reports")}
         description={team ? t("reports.teamScope") : t("reports.ownScope")}
         action={
-          <Button
-            variant="outline"
-            disabled={!report.data || report.isError || report.isFetching || exporting || unapplied}
-            onClick={() => void exportExcel()}
-          >
-            {exporting ? t("ranking.exporting") : t("ranking.export")}
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            {team && (
+              <Button asChild variant="outline">
+                <Link href="/reports/drafts">{t("reportDrafts.title")}</Link>
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              disabled={
+                !report.data || report.isError || report.isFetching || exporting || unapplied
+              }
+              onClick={() => void exportExcel()}
+            >
+              {exporting ? t("ranking.exporting") : t("ranking.export")}
+            </Button>
+          </div>
         }
       />
       {exportError && <p role="alert">{exportError}</p>}
@@ -311,6 +323,14 @@ function ReportsView({ userId, team }: { userId: string; team: boolean }) {
             </div>
           </div>
           <RecruiterTable items={report.data.recruiters.items} />
+          <RejectionReasonsCard params={params} scopeKey={scope.join(":")} />
+          {team && (
+            <InboundSourcesCard
+              fromDate={filters.from}
+              toDate={shiftDay(filters.through, 1)}
+              scopeKey={scope.join(":")}
+            />
+          )}
         </>
       )}
     </div>

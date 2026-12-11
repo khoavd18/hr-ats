@@ -84,6 +84,7 @@ def test_dev_routes_three_queues_and_uses_redis():
     assert {queue.name for queue in application.conf.task_queues} == {"ai", "email", "default"}
     assert application.conf.task_default_queue == "default"
     assert application.conf.task_routes["process_cv_file"] == {"queue": "ai"}
+    assert application.conf.task_routes["generate_report_draft"] == {"queue": "ai"}
     assert application.conf.task_routes["send_email_message"] == {"queue": "email"}
     assert not application.conf.task_create_missing_queues
     # Distinct bindings prevent AI messages from also arriving in email/default.

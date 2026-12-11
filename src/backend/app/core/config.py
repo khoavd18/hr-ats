@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     s3_secret_key: SecretStr = SecretStr("")
     llm_provider: Literal["fake", "anthropic", "openai", "ollama"] = "fake"
     llm_model: str = ""
+    llm_input_cost_per_1m_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    llm_output_cost_per_1m_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     score_must_weight: float = Field(default=0.75, ge=0, le=1, allow_inf_nan=False)
     score_partial_value: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     score_high_threshold: int = Field(default=75, ge=0, le=100)
@@ -81,7 +83,9 @@ class Settings(BaseSettings):
     def validate_production_signing_key(self) -> Self:
         key = self.secret_key.get_secret_value()
         if self.app_env == "prod" and (
-            key.strip() in {"", "change-me"} or len(key.encode("utf-8")) < 32
+            key.strip() in {"", "change-me"}
+            or "thay-bang-" in key.casefold()
+            or len(key.encode("utf-8")) < 32
         ):
             raise ValueError("SECRET_KEY must be non-default and at least 32 UTF-8 bytes in prod")
         return self

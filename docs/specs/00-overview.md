@@ -26,7 +26,7 @@ Người dùng là HR **không rành công nghệ**: mọi thao tác phải làm
 4. AI lọc & đánh giá CV: chấm theo tiêu chí, xếp hạng, giải thích, phản hồi đồng ý/không đồng ý.
 5. Email tự động: mẫu theo stage, xem trước, xác nhận, gửi, log.
 6. Task & hoạt động recruiter: giao việc, nhắc hạn, log hoạt động tự động.
-7. Báo cáo & dashboard: KPI ngày/tuần theo recruiter, Job, đơn vị tuyển; email báo cáo định kỳ.
+7. Báo cáo & dashboard: KPI ngày/tuần theo recruiter, Job, đơn vị tuyển; nháp báo cáo AI được quản lý duyệt trước khi gửi email/Telegram.
 
 ## Nguyên tắc bắt buộc
 - **AI chỉ gợi ý.** Không có luồng nào tự loại, tự đổi stage hay tự gửi email mà không có người bấm xác nhận.
@@ -69,4 +69,6 @@ Cổng cho client/ứng viên, app mobile, tự đăng tin lên job board, tính
 - `07-security-privacy.md`: phân quyền, dữ liệu cá nhân
 - `08-testing-quality.md`: lệnh chạy, test, Definition of Done
 - `09-integrations.md`: webhook n8n cho nhắc việc quá hạn cá nhân
+- `10-cv-review-calendar.md`: hàng đợi CV cần kiểm tra và Google Calendar T41
+- `11-ai-report-approval.md`: T45, nháp báo cáo AI và quản lý duyệt trước gửi
 - `open-questions.md`: câu hỏi agent gặp khi làm
