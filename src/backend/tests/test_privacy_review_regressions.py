@@ -800,8 +800,27 @@ def test_cv_download_audit_overlaps_authenticated_undo_without_deadlock(records,
         )
         session.add(cv)
         session.flush()
+        from datetime import timedelta
+
+        from app.models.users import UserSession
+
+        user_session = UserSession(
+            user_id=actor.id,
+            refresh_version=0,
+            device_label="Test",
+            expires_at=security.utcnow() + timedelta(days=7),
+        )
+        session.add(user_session)
+        session.flush()
         file_id = cv.id
-        token = security.encode_token(actor, "access", "synthetic-csrf", settings)
+        token = security.encode_token(
+            actor,
+            "access",
+            "synthetic-csrf",
+            settings,
+            session_id=user_session.id,
+            session_version=0,
+        )
         session.commit()
 
     reading, release = Event(), Event()

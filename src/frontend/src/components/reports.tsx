@@ -35,7 +35,7 @@ export function Reports() {
     <ReportsView
       key={`${user.id}:${user.role}`}
       userId={user.id}
-      team={user.role !== "recruiter"}
+      team={user.role === "admin" || user.role === "lead"}
     />
   ) : null;
 }

@@ -59,8 +59,15 @@ def test_ingest_records_channel_cleans_subject_and_preserves_channel_after_purge
         message_id="<t49-spoof@example.invalid>",
         attachments=(),
     )
+    raw_long_spoof = _build_mail(
+        sender=("a" * 245) + "@topcv.vn.evil.invalid",
+        subject="Không khớp Job",
+        message_id="<t49-long-spoof@example.invalid>",
+        attachments=(),
+    )
     inbound.ingest_message(db_session, raw_topcv, settings)
     inbound.ingest_message(db_session, raw_spoof, settings)
+    inbound.ingest_message(db_session, raw_long_spoof, settings)
 
     rows = {
         row.message_id: row
@@ -71,6 +78,7 @@ def test_ingest_records_channel_cleans_subject_and_preserves_channel_after_purge
     assert rows["<t49-topcv@example.invalid>"].status == "processed"
     assert rows["<t49-spoof@example.invalid>"].channel == "direct_email"
     assert rows["<t49-spoof@example.invalid>"].status == "ignored"
+    assert rows["<t49-long-spoof@example.invalid>"].channel == "direct_email"
 
     cv_file = db_session.scalar(select(CvFile))
     assert cv_file is not None
@@ -90,7 +98,9 @@ def test_ingest_records_channel_cleans_subject_and_preserves_channel_after_purge
     assert purged_row.channel == "topcv"
 
 
-def test_queue_receipt_skips_noreply_recipient(db_session, account, email_outbox, tmp_path) -> None:
+def test_queue_receipt_and_recovery_skip_noreply_recipient(
+    db_session, account, email_outbox, tmp_path, monkeypatch
+) -> None:
     seed_records(db_session, account)
     noreply_candidate = Candidate(
         full_name="Ứng viên giả noreply",
@@ -116,6 +126,13 @@ def test_queue_receipt_skips_noreply_recipient(db_session, account, email_outbox
     )
     inbound.queue_receipt(db_session, cv_file.id, settings)
     assert email_outbox == []
+
+    queued_ids: list = []
+    monkeypatch.setattr(
+        inbound, "queue_receipt", lambda _session, file_id, _cfg: queued_ids.append(file_id)
+    )
+    inbound.recover_intake(db_session, settings)
+    assert queued_ids == []
 
 
 def test_sources_report_aggregates_by_channel_and_enforces_manager_role(

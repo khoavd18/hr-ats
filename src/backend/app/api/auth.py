@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.dependencies import CSRF, DB, Config, CurrentAuth, CurrentUser, client_ip
-from app.api.rate_limits import limit_login, limit_password_reset
+from app.api.rate_limits import limit_forgot_password, limit_login, limit_reset_password
 from app.core import security
 from app.core.errors import AppError
 from app.models.users import User
@@ -19,7 +19,11 @@ from app.schemas.users import (
     UserSessionList,
 )
 from app.services import auth
-from app.workers.password_reset import send_password_reset_email
+from app.workers.password_reset import (
+    delete_sealed_reset_token,
+    send_password_reset_email,
+    store_sealed_reset_token,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -205,13 +209,19 @@ def revoke_other_sessions(
 
 @router.post("/change-password", status_code=204)
 def change_password(
-    data: ChangePasswordInput, response: Response, session: DB, settings: Config, user: CurrentUser
+    data: ChangePasswordInput,
+    request: Request,
+    response: Response,
+    session: DB,
+    settings: Config,
+    user: CurrentUser,
 ) -> None:
     auth.change_password(
         session,
         user,
         data.current_password.get_secret_value(),
         data.new_password.get_secret_value(),
+        ip_address=client_ip(request),
     )
     clear_session(response, settings)
 
@@ -220,7 +230,7 @@ def change_password(
     "/forgot-password",
     status_code=202,
     response_model=ForgotPasswordResponse,
-    dependencies=[Depends(limit_password_reset)],
+    dependencies=[Depends(limit_forgot_password)],
 )
 def forgot_password(
     data: ForgotPasswordInput,
@@ -237,12 +247,15 @@ def forgot_password(
     if issued is not None:
         token_id, raw_token = issued
         try:
+            store_sealed_reset_token(token_id, raw_token, settings)
             send_password_reset_email.apply_async(
-                args=(str(token_id), raw_token),
+                args=(str(token_id),),
+                argsrepr="('[redacted]',)",
                 queue="email",
             )
         except Exception:
-            # Never expose broker failure or email existence to anonymous callers.
+            delete_sealed_reset_token(token_id, settings)
+            # Never expose broker failure, raw token, or email existence to anonymous callers.
             logger.warning(
                 "Password reset email enqueue failed",
                 extra={"token_id": str(token_id)},
@@ -253,7 +266,7 @@ def forgot_password(
 @router.post(
     "/reset-password",
     status_code=204,
-    dependencies=[Depends(limit_password_reset)],
+    dependencies=[Depends(limit_reset_password)],
 )
 def reset_password(
     data: ResetPasswordInput,

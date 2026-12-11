@@ -55,6 +55,37 @@
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
 
+## Review & Hardening · Đợt A + T46–T49 · 2026-12-11 · review
+
+- VERIFIED: thực hiện rà soát độc lập read-only toàn bộ diff `2e6217e..27c1d50` bằng 2 phiên
+  chuyên biệt (Infra/Auth/Ops và Fullstack/Privacy), kết hợp chạy full frontend (**27/27 tệp,
+  212/212 Vitest**), **18/18 Node n8n contract tests** và full backend trừ ma trận 982 ca
+  (**1747 passed, 12 skipped OCR, 1 failed** do `test_cv_download_audit_overlaps_authenticated_undo_without_deadlock`
+  dựng JWT trực tiếp thiếu `UserSession` sau T46).
+- VERIFIED: trên nhánh `task/review-hardening-a-t49`, đã sửa lỗi test hồi quy nói trên cùng toàn
+  bộ **3/3 `[BLOCKER]`** (niêm phong Encrypt-then-MAC `raw_token` trong Redis TTL ngắn + `GETDEL`,
+  chỉ truyền `token_id` kèm `argsrepr` đã che và chặn `args`/`kwargs` trong `logging.py`; chặn
+  ReDoS bậc hai dấu `•` bằng possessive bounded quantifier ở `anonymize.py`; chặn fail-closed
+  `MST`/`BHXH`/`CMND` không dấu `:` kể cả chuỗi bắt đầu bằng `0` đã đổi sang `[PHONE]` và thẻ
+  `BHYT` 15 ký tự), **11/11 `[MAJOR]`** (`THAY-BANG-` / mật khẩu Redis rỗng trong `config.py` &
+  `preflight.py`; gỡ `env_file: .env.prod` khỏi `db`/`web`; healthcheck `worker` sang `CMD-SHELL`;
+  sửa `SIGPIPE`/`pipefail` + staging restore ở `restore-storage.sh` và ghi nguyên tử `umask 077` ở
+  `backup-storage.sh`; cooldown 60s/tài khoản, tách bucket rate limit và trần giờ cho email reset;
+  đo `duration_ms` attempt HTTP cuối và loại `retry_http`/`retry_network` khỏi tổng kết AI; ẩn form
+  `InterviewScorecard` khi đang tải/lỗi; phân loại kênh trên `raw_sender` trước khi cắt 254 ký tự;
+  chuẩn hoá NFC trong `clean_job_subject()`; lọc `NOREPLY_SQL_PATTERN` + `limit(200)` trong
+  `recover_intake()`; xử lý 4 ca rò bố cục CV VN) và các `[MINOR]` trọng yếu. Chi tiết đầy đủ ở
+  `tasks/reviews/review-a-t49.md`.
+- VERIFIED sau vá: `docker compose config --quiet` exit 0; smoke test `backup-storage.sh` /
+  `restore-storage.sh` trong `debian:bookworm-slim` (`BACKUP_RESTORE_OK`, mode `600`); `ruff check`
+  & `ruff format --check` (277 tệp); `mypy app` (137 tệp); `1 passed` ở test hồi quy deadlock;
+  **441/441 passed** qua 14 tệp pytest backend trọng điểm; **55/55 passed** trên
+  `test_permission_matrix.py` (6 route mới T46–T49 + OpenAPI inventory); frontend lint/typecheck,
+  **30/30 Vitest** (7 tệp trọng điểm) và `next build` (**17/17 route**) đều đạt.
+- NOT TESTED: chưa chạy lại trọn bộ ~1.748 ca backend và full 982 ca `test_permission_matrix.py`
+  sau vòng vá (khuyến nghị đẩy nhánh lên remote để GitHub Actions CI chạy toàn bộ trên Linux kèm
+  OCR Tesseract thật).
+
 ## T49 · 2026-12-10 · review
 
 - VERIFIED: thêm `src/backend/app/email/sources.py` (`detect_inbound_channel`, `is_noreply_sender`,

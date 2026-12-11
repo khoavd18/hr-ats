@@ -563,9 +563,10 @@ def rejection_reasons(
 
 
 def inbound_sources(
-    session: Session, start: datetime, end: datetime
+    session: Session, actor: User, start: datetime, end: datetime
 ) -> tuple[int, int, list[InboundSourceBucket]]:
     """Draft mailbox-wide breakdown of non-deleted inbound emails by detected channel."""
+    authorize(actor, "mailbox.view")
     rows = session.execute(
         select(
             InboundEmail.channel,

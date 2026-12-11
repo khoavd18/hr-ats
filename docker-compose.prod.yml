@@ -34,7 +34,6 @@ services:
   # ── Database ────────────────────────────────────────────────────────────────
   db:
     image: pgvector/pgvector:pg16
-    env_file: .env.prod
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-hr}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD phải được đặt trong .env.prod}
@@ -45,7 +44,7 @@ services:
       - ./src/backend/scripts/backup:/backup:ro
       - ./src/backend/var/backups:/backups
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hr} -d ${POSTGRES_DB:-hr_ats}"]
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -122,8 +121,11 @@ services:
       - storage_data:/app/src/backend/var/storage
       - ai_models:/app/src/ai/var/models
     healthcheck:
-      test: ["CMD", "celery", "-A", "app.workers.celery_app", "inspect", "ping", "-d",
-             "celery@$$HOSTNAME", "--timeout", "5"]
+      test:
+        [
+          "CMD-SHELL",
+          'celery -A app.workers.celery_app inspect ping -d "celery@$$HOSTNAME" --timeout 5',
+        ]
       interval: 60s
       timeout: 15s
       start_period: 30s
@@ -154,7 +156,6 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
-    env_file: .env.prod
     environment:
       # API URL phải khớp với đường dẫn Caddy proxy
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}

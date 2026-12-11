@@ -146,7 +146,7 @@ export function AccountSecurity() {
               aria-describedby="account-password-hint"
             />
             <p id="account-password-hint" className="text-sm text-muted-foreground">
-              {t("users.passwordHint")}
+              {t("auth.passwordHint")}
             </p>
           </div>
           <div className="space-y-2">

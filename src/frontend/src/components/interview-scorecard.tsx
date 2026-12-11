@@ -67,6 +67,18 @@ export function InterviewScorecard({ interviewId, round }: { interviewId: string
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydratedId, setHydratedId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    setRecommendation("neutral");
+    setOverallScore(3);
+    setCriteria(starterCriteria());
+    setStrengths("");
+    setConcerns("");
+    setError(null);
+    setHydratedId(null);
+    setDirty(false);
+  }, [interviewId]);
 
   const list = useQuery({
     queryKey: ["interview-scorecards", interviewId],
@@ -77,6 +89,7 @@ export function InterviewScorecard({ interviewId, round }: { interviewId: string
   });
 
   useEffect(() => {
+    if (dirty) return;
     const mine = list.data?.items.find((item) => item.is_mine);
     if (mine && hydratedId !== mine.updated_at) {
       setRecommendation(mine.recommendation);
@@ -86,7 +99,7 @@ export function InterviewScorecard({ interviewId, round }: { interviewId: string
       setConcerns(mine.concerns ?? "");
       setHydratedId(mine.updated_at);
     }
-  }, [list.data, hydratedId]);
+  }, [list.data, hydratedId, dirty]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -114,6 +127,7 @@ export function InterviewScorecard({ interviewId, round }: { interviewId: string
           concerns: concerns.trim() || null,
         }),
       });
+      setDirty(false);
       toast.success(t("scorecard.saved"));
       await queryClient.invalidateQueries({ queryKey: ["interview-scorecards", interviewId] });
     } catch (err) {
@@ -201,88 +215,42 @@ export function InterviewScorecard({ interviewId, round }: { interviewId: string
             </div>
           )}
 
-          <form
-            aria-label={`${t("scorecard.myTitle")} ${round}`}
-            className="space-y-3 border-t pt-3"
-            onSubmit={submit}
-          >
-            <h4 className="text-sm font-semibold">{t("scorecard.myTitle")}</h4>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-sm">
-                <span>{t("scorecard.recommendation")}</span>
-                <select
-                  className="h-10 w-full rounded-md border bg-background px-2 text-sm"
-                  value={recommendation}
-                  disabled={saving}
-                  onChange={(e) => setRecommendation(e.target.value as Recommendation)}
-                >
-                  {recommendations.map((rec) => (
-                    <option key={rec} value={rec}>
-                      {t(`scorecard.rec.${rec}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>{t("scorecard.overall")}</span>
-                <select
-                  className="h-10 w-full rounded-md border bg-background px-2 text-sm"
-                  value={overallScore}
-                  disabled={saving}
-                  onChange={(e) => setOverallScore(Number(e.target.value))}
-                >
-                  {scoreOptions.map((val) => (
-                    <option key={val} value={val}>
-                      {`${val}/5`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">{t("scorecard.criteria")}</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={saving || criteria.length >= 20}
-                  onClick={() =>
-                    setCriteria((prev) => [...prev, { criterion: "", score: 3, note: null }])
-                  }
-                >
-                  {t("scorecard.addCriterion")}
-                </Button>
-              </div>
-              {criteria.map((row, index) => (
-                <div key={index} className="grid gap-2 sm:grid-cols-[1fr_84px_1fr_auto]">
-                  <Input
-                    aria-label={`${t("scorecard.criterionName")} ${index + 1}`}
-                    value={row.criterion}
-                    maxLength={200}
-                    disabled={saving}
-                    required
-                    onChange={(e) =>
-                      setCriteria((prev) =>
-                        prev.map((item, i) =>
-                          i === index ? { ...item, criterion: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
+          {list.isSuccess && list.data && !list.isError && (
+            <form
+              aria-label={`${t("scorecard.myTitle")} ${round}`}
+              className="space-y-3 border-t pt-3"
+              onSubmit={submit}
+            >
+              <h4 className="text-sm font-semibold">{t("scorecard.myTitle")}</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1 text-sm">
+                  <span>{t("scorecard.recommendation")}</span>
                   <select
-                    aria-label={`${t("scorecard.criterionScore")} ${index + 1}`}
-                    className="h-10 rounded-md border bg-background px-2 text-sm"
-                    value={row.score}
+                    className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+                    value={recommendation}
                     disabled={saving}
-                    onChange={(e) =>
-                      setCriteria((prev) =>
-                        prev.map((item, i) =>
-                          i === index ? { ...item, score: Number(e.target.value) } : item,
-                        ),
-                      )
-                    }
+                    onChange={(e) => {
+                      setDirty(true);
+                      setRecommendation(e.target.value as Recommendation);
+                    }}
+                  >
+                    {recommendations.map((rec) => (
+                      <option key={rec} value={rec}>
+                        {t(`scorecard.rec.${rec}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1 text-sm">
+                  <span>{t("scorecard.overall")}</span>
+                  <select
+                    className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+                    value={overallScore}
+                    disabled={saving}
+                    onChange={(e) => {
+                      setDirty(true);
+                      setOverallScore(Number(e.target.value));
+                    }}
                   >
                     {scoreOptions.map((val) => (
                       <option key={val} value={val}>
@@ -290,65 +258,132 @@ export function InterviewScorecard({ interviewId, round }: { interviewId: string
                       </option>
                     ))}
                   </select>
-                  <Input
-                    aria-label={`${t("scorecard.criterionNote")} ${index + 1}`}
-                    placeholder={t("scorecard.criterionNote")}
-                    value={row.note ?? ""}
-                    maxLength={1000}
-                    disabled={saving}
-                    onChange={(e) =>
-                      setCriteria((prev) =>
-                        prev.map((item, i) =>
-                          i === index ? { ...item, note: e.target.value || null } : item,
-                        ),
-                      )
-                    }
-                  />
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">{t("scorecard.criteria")}</span>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={saving || criteria.length <= 1}
-                    onClick={() => setCriteria((prev) => prev.filter((_, i) => i !== index))}
+                    disabled={saving || criteria.length >= 20}
+                    onClick={() => {
+                      setDirty(true);
+                      setCriteria((prev) => [...prev, { criterion: "", score: 3, note: null }]);
+                    }}
                   >
-                    {t("scorecard.removeCriterion")}
+                    {t("scorecard.addCriterion")}
                   </Button>
                 </div>
-              ))}
-            </div>
+                {criteria.map((row, index) => (
+                  <div key={index} className="grid gap-2 sm:grid-cols-[1fr_84px_1fr_auto]">
+                    <Input
+                      aria-label={`${t("scorecard.criterionName")} ${index + 1}`}
+                      value={row.criterion}
+                      maxLength={200}
+                      disabled={saving}
+                      required
+                      onChange={(e) => {
+                        setDirty(true);
+                        setCriteria((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, criterion: e.target.value } : item,
+                          ),
+                        );
+                      }}
+                    />
+                    <select
+                      aria-label={`${t("scorecard.criterionScore")} ${index + 1}`}
+                      className="h-10 rounded-md border bg-background px-2 text-sm"
+                      value={row.score}
+                      disabled={saving}
+                      onChange={(e) => {
+                        setDirty(true);
+                        setCriteria((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, score: Number(e.target.value) } : item,
+                          ),
+                        );
+                      }}
+                    >
+                      {scoreOptions.map((val) => (
+                        <option key={val} value={val}>
+                          {`${val}/5`}
+                        </option>
+                      ))}
+                    </select>
+                    <Input
+                      aria-label={`${t("scorecard.criterionNote")} ${index + 1}`}
+                      placeholder={t("scorecard.criterionNote")}
+                      value={row.note ?? ""}
+                      maxLength={1000}
+                      disabled={saving}
+                      onChange={(e) => {
+                        setDirty(true);
+                        setCriteria((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, note: e.target.value || null } : item,
+                          ),
+                        );
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={saving || criteria.length <= 1}
+                      onClick={() => {
+                        setDirty(true);
+                        setCriteria((prev) => prev.filter((_, i) => i !== index));
+                      }}
+                    >
+                      {t("scorecard.removeCriterion")}
+                    </Button>
+                  </div>
+                ))}
+              </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-sm">
-                <span>{t("scorecard.strengths")}</span>
-                <textarea
-                  className="min-h-16 w-full rounded-md border bg-background p-2 text-sm"
-                  maxLength={10000}
-                  disabled={saving}
-                  value={strengths}
-                  onChange={(e) => setStrengths(e.target.value)}
-                />
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>{t("scorecard.concerns")}</span>
-                <textarea
-                  className="min-h-16 w-full rounded-md border bg-background p-2 text-sm"
-                  maxLength={10000}
-                  disabled={saving}
-                  value={concerns}
-                  onChange={(e) => setConcerns(e.target.value)}
-                />
-              </label>
-            </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1 text-sm">
+                  <span>{t("scorecard.strengths")}</span>
+                  <textarea
+                    className="min-h-16 w-full rounded-md border bg-background p-2 text-sm"
+                    maxLength={10000}
+                    disabled={saving}
+                    value={strengths}
+                    onChange={(e) => {
+                      setDirty(true);
+                      setStrengths(e.target.value);
+                    }}
+                  />
+                </label>
+                <label className="block space-y-1 text-sm">
+                  <span>{t("scorecard.concerns")}</span>
+                  <textarea
+                    className="min-h-16 w-full rounded-md border bg-background p-2 text-sm"
+                    maxLength={10000}
+                    disabled={saving}
+                    value={concerns}
+                    onChange={(e) => {
+                      setDirty(true);
+                      setConcerns(e.target.value);
+                    }}
+                  />
+                </label>
+              </div>
 
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            <Button type="submit" size="sm" disabled={saving}>
-              {t(saving ? "common.processing" : "scorecard.save")}
-            </Button>
-          </form>
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              <Button type="submit" size="sm" disabled={saving}>
+                {t(saving ? "common.processing" : "scorecard.save")}
+              </Button>
+            </form>
+          )}
         </div>
       )}
     </div>

@@ -60,6 +60,14 @@ def test_production_compose_hardening_volumes_and_embedding_build_arg() -> None:
     assert "REDIS_PASSWORD" in compose_prod
     assert "--requirepass" in compose_prod
     assert "no-new-privileges:true" in compose_prod
+    assert '"CMD-SHELL"' in compose_prod
+    assert "celery -A app.workers.celery_app inspect ping" in compose_prod
+    # Least privilege: db and web receive explicit environment variables, not full .env.prod
+    db_block = compose_prod.split("\n  db:\n", 1)[1].split("\n  # ── Redis", 1)[0]
+    web_block = compose_prod.split("\n  web:\n", 1)[1].split("\n  # ── Caddy", 1)[0]
+    assert "env_file:" not in db_block
+    assert "env_file:" not in web_block
+    assert (REPO_ROOT / "src" / ".dockerignore").is_file()
 
 
 def test_env_prod_example_parses_safely_and_avoids_fake_or_stale_model_ids(
@@ -115,14 +123,31 @@ def test_storage_backup_and_restore_scripts_have_safety_guards() -> None:
         assert "\r\n" not in script
         assert "set -euo pipefail" in script
 
-    assert "tar -czf" in backup
-    assert "tar -tzf" in restore
-    assert "tar -tvzf" in restore
+    assert "tar --force-local -czf" in backup
+    assert "umask 077" in backup
+    assert "tar --force-local -tzf" in restore
+    assert "tar --force-local -tvzf" in restore
+    assert "umask 077" in restore
     assert "--no-same-owner" in restore
+    assert "--no-same-permissions" in restore
+    assert "grep -Ev '^[-d]'" in restore
+
+
+def test_prod_settings_rejects_committed_placeholder_secret_key() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            app_env="prod",
+            secret_key="THAY-BANG-KEY-NGAU-NHIEN-DAI-32-BYTES",
+        )
 
 
 def test_ci_runs_all_n8n_contract_tests() -> None:
     ci = _read(".github/workflows/ci.yml")
+    assert "permissions:\n  contents: read" in ci
     assert "automation/n8n/tests/calendar.test.cjs" in ci
     assert "automation/n8n/tests/report.test.cjs" in ci
     assert re.search(r"calendar\.test\.cjs\s+.*report\.test\.cjs", ci)

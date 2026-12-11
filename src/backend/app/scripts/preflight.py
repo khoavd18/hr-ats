@@ -144,6 +144,76 @@ def _check_ocr(settings: Settings) -> CheckResult:
     return CheckResult("ocr", "ok", "OCR_OK", "Tesseract OCR và gói ngôn ngữ đã sẵn sàng.")
 
 
+def _is_weak_secret(value: str | None) -> bool:
+    if value is None:
+        return True
+    stripped = value.strip()
+    return not stripped or PLACEHOLDER_PREFIX.casefold() in stripped.casefold()
+
+
+def _check_credentials(settings: Settings) -> CheckResult:
+    if settings.app_env != "prod":
+        return CheckResult(
+            "credentials", "ok", "CREDENTIALS_DEV_OK", "Bỏ qua kiểm tra mật khẩu prod ở dev/test."
+        )
+    if _is_weak_secret(settings.secret_key.get_secret_value()):
+        return CheckResult(
+            "credentials",
+            "fail",
+            "SECRET_KEY_PLACEHOLDER",
+            "SECRET_KEY trong production còn trống hoặc dùng giá trị mẫu THAY-BANG-.",
+        )
+    if _is_weak_secret(urlsplit(settings.database_url).password):
+        return CheckResult(
+            "credentials",
+            "fail",
+            "DATABASE_PASSWORD_WEAK",
+            "DATABASE_URL trong production thiếu mật khẩu hoặc còn giá trị mẫu THAY-BANG-.",
+        )
+    if _is_weak_secret(urlsplit(settings.redis_url).password):
+        return CheckResult(
+            "credentials",
+            "fail",
+            "REDIS_PASSWORD_WEAK",
+            "REDIS_URL trong production thiếu mật khẩu hoặc còn giá trị mẫu THAY-BANG-.",
+        )
+    if os.environ.get("TRUSTED_PROXY_IPS", "").strip() == "*":
+        return CheckResult(
+            "credentials",
+            "fail",
+            "TRUSTED_PROXY_WILDCARD",
+            "Không được đặt TRUSTED_PROXY_IPS=* trong môi trường production.",
+        )
+    return CheckResult(
+        "credentials",
+        "ok",
+        "CREDENTIALS_OK",
+        "SECRET_KEY, mật khẩu database và Redis đã được cấu hình khác giá trị mẫu.",
+    )
+
+
+def _check_origin(settings: Settings) -> CheckResult:
+    if settings.app_env != "prod":
+        return CheckResult("origin", "ok", "ORIGIN_DEV_OK", "Cấu hình origin cho dev/test.")
+    parsed = urlsplit(settings.frontend_origin.strip())
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host in {
+        "",
+        "localhost",
+        "127.0.0.1",
+        "::1",
+        "ats.example.com",
+        "example.com",
+    }:
+        return CheckResult(
+            "origin",
+            "warn",
+            "FRONTEND_ORIGIN_UNSAFE",
+            "FRONTEND_ORIGIN trong production nên dùng HTTPS và tên miền triển khai thật.",
+        )
+    return CheckResult("origin", "ok", "ORIGIN_OK", "FRONTEND_ORIGIN production hợp lệ.")
+
+
 def _check_storage(settings: Settings) -> CheckResult:
     if settings.storage_backend == "s3":
         if not settings.s3_bucket.strip():
@@ -152,6 +222,16 @@ def _check_storage(settings: Settings) -> CheckResult:
                 "fail",
                 "S3_BUCKET_MISSING",
                 "Thiếu S3_BUCKET khi STORAGE_BACKEND=s3.",
+            )
+        has_access = bool(settings.s3_access_key.get_secret_value().strip())
+        has_secret = bool(settings.s3_secret_key.get_secret_value().strip())
+        if has_access != has_secret:
+            return CheckResult(
+                "storage",
+                "fail",
+                "S3_CREDENTIALS_MISMATCH",
+                "Cần khai báo đủ S3_ACCESS_KEY và S3_SECRET_KEY "
+                "(hoặc để trống cả hai khi dùng IAM role).",
             )
         return CheckResult("storage", "ok", "S3_CONFIG_OK", "Cấu hình S3 đã khai báo bucket.")
     target = settings.storage_local_dir
@@ -170,7 +250,14 @@ def _check_smtp(settings: Settings) -> CheckResult:
     if settings.app_env != "prod":
         return CheckResult("smtp", "ok", "SMTP_DEV_OK", "Cấu hình SMTP cho môi trường dev/test.")
     host = settings.smtp_host.strip().lower()
-    if not host or host in {"localhost", "127.0.0.1", "::1", "mailpit"}:
+    if not host or host in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+        "mailpit",
+        "smtp.example.com",
+        "example.com",
+    }:
         return CheckResult(
             "smtp",
             "warn",
@@ -249,18 +336,20 @@ def _check_redis(settings: Settings) -> CheckResult:
                 )
     except Exception:
         return CheckResult("redis", "fail", "REDIS_UNAVAILABLE", "Không thể kết nối Redis.")
-    if settings.app_env == "prod" and urlsplit(settings.redis_url).password is None:
+    if settings.app_env == "prod" and _is_weak_secret(urlsplit(settings.redis_url).password):
         return CheckResult(
             "redis",
-            "warn",
-            "REDIS_NO_PASSWORD",
-            "REDIS_URL không có mật khẩu trong môi trường production.",
+            "fail",
+            "REDIS_PASSWORD_WEAK",
+            "REDIS_URL không có mật khẩu hoặc còn giá trị mẫu trong môi trường production.",
         )
     return CheckResult("redis", "ok", "REDIS_OK", "Kết nối Redis thành công.")
 
 
 def run_preflight(settings: Settings, *, skip_live_deps: bool = False) -> list[CheckResult]:
     results = [
+        _check_credentials(settings),
+        _check_origin(settings),
         _check_llm(settings),
         _check_embedding(settings),
         _check_ocr(settings),

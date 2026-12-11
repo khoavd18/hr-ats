@@ -110,6 +110,17 @@ export function RejectionReasonsCard({ params, scopeKey }: { params: string; sco
                           </TableCell>
                         </TableRow>
                       ))}
+                      {query.data.unclassified > 0 && (
+                        <TableRow key="unclassified">
+                          <TableCell>{t("reports.rejectionsUnclassified")}</TableCell>
+                          <TableCell>{numberFmt.format(query.data.unclassified)}</TableCell>
+                          <TableCell>
+                            {query.data.total === 0
+                              ? t("reports.undefined")
+                              : percentFmt.format(query.data.unclassified / query.data.total)}
+                          </TableCell>
+                        </TableRow>
+                      )}
                     </TableBody>
                   </Table>
                 </div>

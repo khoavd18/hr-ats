@@ -25,9 +25,16 @@ def limit_login(request: Request, settings: Config, redis: LimitRedis, csrf: CSR
     check_limit(redis, settings, "login", peer, settings.login_rate_limit_per_minute)
 
 
-def limit_password_reset(request: Request, settings: Config, redis: LimitRedis, csrf: CSRF) -> None:
+def limit_forgot_password(
+    request: Request, settings: Config, redis: LimitRedis, csrf: CSRF
+) -> None:
     peer = request.client.host if request.client else "unknown"
-    check_limit(redis, settings, "password_reset", peer, PASSWORD_RESET_LIMIT_PER_MINUTE)
+    check_limit(redis, settings, "forgot_password", peer, PASSWORD_RESET_LIMIT_PER_MINUTE)
+
+
+def limit_reset_password(request: Request, settings: Config, redis: LimitRedis, csrf: CSRF) -> None:
+    peer = request.client.host if request.client else "unknown"
+    check_limit(redis, settings, "reset_password", peer, PASSWORD_RESET_LIMIT_PER_MINUTE)
 
 
 def limit_upload(actor: CurrentUser, settings: Config, redis: LimitRedis) -> None:
