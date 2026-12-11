@@ -13,9 +13,10 @@ from app.core.rate_limit import check_limit
 from app.models import User
 from app.reports import service as reports
 from app.schemas.calendar import CalendarReceipt, CalendarSnapshot
+from app.schemas.publications import PublicationReceipt, PublicationSnapshot, PublishChannel
 from app.schemas.reports import ReportInput, SummaryReport
 from app.schemas.tasks import TaskCreate
-from app.services import calendar_sync, report_delivery, tasks
+from app.services import calendar_sync, publications, report_delivery, tasks
 from app.services.audit import record_audit
 from app.services.integration_tokens import ServiceScope, authenticate_token
 
@@ -66,6 +67,7 @@ CreateTaskSponsor = Annotated[User, Depends(require_scope("tasks:create"))]
 SummarySponsor = Annotated[User, Depends(require_scope("reports:summary"))]
 CalendarSponsor = Annotated[User, Depends(require_scope("calendar:sync"))]
 ReportSponsor = Annotated[User, Depends(require_scope("reports:deliver"))]
+PublishSponsor = Annotated[User, Depends(require_scope("jobs:publish"))]
 
 
 @router.post("/reports/{report_id}/claim", response_model=report_delivery.ClaimedReport)
@@ -110,6 +112,31 @@ def calendar_receipt(
 ) -> dict[str, bool]:
     response.headers["Cache-Control"] = "no-store"
     return {"applied": calendar_sync.receive(session, sponsor, interview_id, body)}
+
+
+@router.get("/publications/{job_id}/{channel}", response_model=PublicationSnapshot)
+def publication_snapshot(
+    job_id: UUID,
+    channel: PublishChannel,
+    response: Response,
+    session: DB,
+    sponsor: PublishSponsor,
+):
+    response.headers["Cache-Control"] = "no-store"
+    return publications.snapshot(session, sponsor, job_id, channel)
+
+
+@router.post("/publications/{job_id}/{channel}/receipt")
+def publication_receipt(
+    job_id: UUID,
+    channel: PublishChannel,
+    body: PublicationReceipt,
+    response: Response,
+    session: DB,
+    sponsor: PublishSponsor,
+) -> dict[str, bool]:
+    response.headers["Cache-Control"] = "no-store"
+    return {"applied": publications.receive_receipt(session, sponsor, job_id, channel, body)}
 
 
 @router.post("/tasks", response_model=CreatedTask, status_code=201)

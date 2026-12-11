@@ -77,3 +77,7 @@ export function useAuth() {
   if (!auth) throw new Error("AuthProvider is required");
   return auth;
 }
+
+export function useOptionalAuth() {
+  return useContext(AuthContext);
+}

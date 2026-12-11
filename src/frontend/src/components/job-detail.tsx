@@ -8,6 +8,7 @@ import { QueryFeedback } from "@/components/query-feedback";
 import { AiLevelBadge } from "@/components/ai-level-badge";
 import { AiCounts } from "@/components/ai-counts";
 import { CvUpload } from "@/components/cv-upload";
+import { JobPublicationsCard } from "@/components/job-publications-card";
 import { CandidateProfile } from "@/components/candidate-profile";
 import { AddFromBank } from "@/components/bank-add-dialog";
 import { PipelineBoard } from "@/components/pipeline-board";
@@ -346,6 +347,7 @@ export function JobDetail({ jobId }: { jobId: string }) {
               <Button asChild variant="outline">
                 <Link href={`/jobs/${jobId}/edit`}>{t("jobs.edit")}</Link>
               </Button>
+              <JobPublicationsCard jobId={jobId} jobStatus={job.data.status} />
             </TabsContent>
           </Tabs>
         </>
