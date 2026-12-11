@@ -55,6 +55,38 @@
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
 
+## Minor Hardening & CI · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/minor-hardening-ci-auth`, tách từ `main` `ca315f0`):
+  - Tăng `backend.timeout-minutes` trong `.github/workflows/ci.yml` từ `15` lên `25` để tránh
+    chạm trần thời gian trên runner GitHub Actions chậm.
+  - Serialize làm mới phiên liên tab trong `src/frontend/src/lib/api.ts` qua
+    `navigator.locks.request("hr-ats:auth-refresh", ...)` (bỏ qua `POST /auth/refresh` trùng nếu
+    cookie `csrf_token` đã xoay trong lúc chờ lock) và ánh xạ mã lỗi `INTERVIEW_ALREADY_COMPLETED`
+    sang `recruitment.alreadyCompleted` trong `src/frontend/src/i18n/vi.ts`.
+  - Bổ sung rate limit riêng cho `POST /api/v1/auth/change-password` (`10` lượt/phút/`actor.id`),
+    giới hạn tuổi phiên trượt tối đa tuyệt đối `30` ngày (`MAX_SESSION_SECONDS`), ghi `audit_log`
+    `user.updated` (chỉ danh sách tên trường thay đổi, không PII) trong `services/users.py`, và
+    đặt `Cache-Control: no-store` mặc định tại `app/core/errors.py:error_response()`.
+  - Migration additive `0022_session_inbound_indexes` thêm 3 index `ix_user_sessions_expires_at`,
+    `ix_password_reset_tokens_expires_at`, `ix_inbound_emails_received_at`; bổ sung
+    `purge_expired_auth_records()` (giữ lại 30 ngày sau khi hết hạn/thu hồi/dùng) gọi trong tác
+    vụ Beat `enforce_retention` hằng ngày (02:00 giờ Việt Nam).
+  - Đổi so khớp `InboundEmail.from_email` trong `services/privacy.py:purge_candidate()` sang
+    không phân biệt hoa/thường (`func.lower(...)`).
+  - Cập nhật `docs/specs/03-api.md`, `docs/go-live-checklist.md` (head `0022_session_inbound_indexes`)
+    và `tasks/reviews/review-a-t49.md`.
+- VERIFIED kiểm chứng cục bộ: `ruff check` / `ruff format --check` (278 tệp), `mypy app` (137 tệp
+  nguồn), **81/81 passed** qua 8 bộ pytest backend (`test_database` gồm upgrade/downgrade/upgrade
+  `0022_session_inbound_indexes`, `test_auth`, `test_users`, `test_scorecards_and_rejections` gồm
+  `undo()` + biên `17:00 UTC`, `test_inbound_sources` gồm `admin`/`job_id`/`hiring_unit_id`/biên
+  `17:00 UTC`/purge email viết hoa-thường, `test_security_hardening`, `test_production_config`,
+  `test_celery_app`); frontend `eslint --max-warnings=0`, `prettier --check`, `next typegen && tsc
+  --noEmit`, **45/45 passed** Vitest (`api.test.ts` 40 ca, `vi.test.ts` 4 ca, `i18n-usage.test.ts`
+  1 ca).
+- NOT TESTED: chưa chạy `next build`, full backend ~2.760 ca (chỉ chạy 8 bộ trọng điểm cục bộ; sẽ
+  chạy trọn bộ trên CI khi push) và chưa chạy thêm Playwright E2E cho refresh liên tab.
+
 ## E2E T46–T49 · 2026-12-11 · review
 
 - VERIFIED: bổ sung `src/frontend/e2e/t46-t49-upgrades.spec.ts` (2 ca end-to-end, không sửa mã

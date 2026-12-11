@@ -4,7 +4,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.dependencies import CSRF, DB, Config, CurrentAuth, CurrentUser, client_ip
-from app.api.rate_limits import limit_forgot_password, limit_login, limit_reset_password
+from app.api.rate_limits import (
+    limit_change_password,
+    limit_forgot_password,
+    limit_login,
+    limit_reset_password,
+)
 from app.core import security
 from app.core.errors import AppError
 from app.models.users import User
@@ -207,7 +212,11 @@ def revoke_other_sessions(
     return RevokeOthersResponse(revoked_count=revoked)
 
 
-@router.post("/change-password", status_code=204)
+@router.post(
+    "/change-password",
+    status_code=204,
+    dependencies=[Depends(limit_change_password)],
+)
 def change_password(
     data: ChangePasswordInput,
     request: Request,

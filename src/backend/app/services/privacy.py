@@ -404,7 +404,7 @@ def purge_candidate(
                 status=EmailStatus.cancelled,
             )
         )
-        contacts = select(Candidate.email).where(
+        contacts = select(func.lower(Candidate.email)).where(
             Candidate.id.in_(ids), Candidate.email.is_not(None)
         )
         inbound_ids = []
@@ -420,7 +420,12 @@ def purge_candidate(
                     continue
         for inbound in session.scalars(
             select(InboundEmail)
-            .where(or_(InboundEmail.from_email.in_(contacts), InboundEmail.id.in_(inbound_ids)))
+            .where(
+                or_(
+                    func.lower(InboundEmail.from_email).in_(contacts),
+                    InboundEmail.id.in_(inbound_ids),
+                )
+            )
             .with_for_update()
         ):
             if inbound.message_id and not inbound.message_id.startswith("purged:"):

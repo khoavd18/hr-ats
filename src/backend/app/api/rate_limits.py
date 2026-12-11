@@ -37,5 +37,12 @@ def limit_reset_password(request: Request, settings: Config, redis: LimitRedis, 
     check_limit(redis, settings, "reset_password", peer, PASSWORD_RESET_LIMIT_PER_MINUTE)
 
 
+CHANGE_PASSWORD_LIMIT_PER_MINUTE = 10
+
+
+def limit_change_password(actor: CurrentUser, settings: Config, redis: LimitRedis) -> None:
+    check_limit(redis, settings, "change_password", str(actor.id), CHANGE_PASSWORD_LIMIT_PER_MINUTE)
+
+
 def limit_upload(actor: CurrentUser, settings: Config, redis: LimitRedis) -> None:
     check_limit(redis, settings, "upload", str(actor.id), settings.upload_rate_limit_per_minute)
