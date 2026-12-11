@@ -250,3 +250,57 @@ def test_sources_report_aggregates_by_channel_and_enforces_manager_role(
         "/api/v1/reports/sources", params={"from": "2026-12-09", "to": "2026-12-11"}
     )
     assert denied.status_code == 403
+
+    # Admin allowed; job_id/hiring_unit_id rejected; 17:00 UTC falls on the next Vietnam day.
+    boundary_ts = datetime(2026, 12, 12, 17, 0, tzinfo=UTC)  # 2026-12-13 00:00+07:00
+    db_session.add(
+        InboundEmail(
+            message_id="<s-boundary@example.invalid>",
+            received_at=boundary_ts,
+            processed_at=boundary_ts,
+            attachment_count=1,
+            status="processed",
+            channel="vietnamworks",
+        )
+    )
+    account.role = UserRole.admin
+    db_session.commit()
+    for extra_key in ("job_id", "hiring_unit_id"):
+        rejected = client.get(
+            "/api/v1/reports/sources",
+            params={"from": "2026-12-12", "to": "2026-12-13", extra_key: str(account.id)},
+        )
+        assert rejected.status_code == 422
+    before = client.get(
+        "/api/v1/reports/sources", params={"from": "2026-12-12", "to": "2026-12-13"}
+    )
+    assert before.status_code == 200 and before.json()["total_processed"] == 0
+    after = client.get("/api/v1/reports/sources", params={"from": "2026-12-13", "to": "2026-12-14"})
+    assert after.status_code == 200 and after.json()["total_processed"] == 1
+
+
+def test_purge_erases_mixed_case_ignored_inbound_sender(db_session, account, tmp_path) -> None:
+    records = seed_records(db_session, account)
+    records.candidate.email = "mixed-case@example.invalid"
+    now = datetime.now(UTC)
+    ignored = InboundEmail(
+        message_id="<mixed-case@example.invalid>",
+        from_email="Mixed-Case@EXAMPLE.INVALID",
+        subject="Chủ đề giả",
+        received_at=now,
+        processed_at=now,
+        attachment_count=0,
+        status="ignored",
+        channel="direct_email",
+    )
+    db_session.add(ignored)
+    db_session.commit()
+    settings = get_settings().model_copy(update={"storage_local_dir": tmp_path})
+    freeze_candidate(db_session, records.candidate.id, now=now)
+    purge_candidate(
+        db_session, build_storage(settings), records.candidate.id, actor_id=None, now=now
+    )
+    db_session.refresh(ignored)
+    assert ignored.from_email is None
+    assert ignored.subject is None
+    assert ignored.channel == "direct_email"

@@ -41,6 +41,7 @@ const errorKeys: Record<string, TranslationKey> = {
   UNDO_EXPIRED: "pipeline.undoExpired",
   PLACEMENT_EXISTS: "recruitment.placementExists",
   INVALID_OFFER_STATUS: "recruitment.invalidOfferStatus",
+  INTERVIEW_ALREADY_COMPLETED: "recruitment.alreadyCompleted",
   EMAIL_TEMPLATE_EXISTS: "emailTemplates.exists",
   EMAIL_NO_ADDRESS: "email.noAddress",
   EMAIL_UNIT_NO_ADDRESS: "email.unitNoAddress",
@@ -105,6 +106,23 @@ export type ApiOptions = Omit<RequestInit, "credentials"> & {
 
 let refreshing: Promise<unknown> | null = null;
 
+async function refreshSession(csrfBefore: string): Promise<void> {
+  const run = async () => {
+    // Another browser tab may have already rotated cookies while waiting on the Web Lock.
+    const currentCsrf = getCsrfToken();
+    if (!currentCsrf) {
+      throw new ApiError(401, "UNAUTHORIZED", t("api.unauthorized"));
+    }
+    if (currentCsrf !== csrfBefore) return;
+    await request("/auth/refresh", { method: "POST" });
+  };
+  if (typeof navigator !== "undefined" && typeof navigator.locks?.request === "function") {
+    await navigator.locks.request("hr-ats:auth-refresh", run);
+    return;
+  }
+  await run();
+}
+
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<T> {
   try {
     return await request<T>(path, options);
@@ -116,12 +134,13 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
       path === "/auth/change-password" ||
       path === "/auth/logout-all";
     if (!(error instanceof ApiError) || error.status !== 401 || !canRefresh) throw error;
-    if (!getCsrfToken()) {
+    const csrfBefore = getCsrfToken();
+    if (!csrfBefore) {
       if (typeof window !== "undefined") window.dispatchEvent(new Event("auth:unauthorized"));
       throw error;
     }
     try {
-      refreshing ??= request("/auth/refresh", { method: "POST" }).finally(() => {
+      refreshing ??= refreshSession(csrfBefore).finally(() => {
         refreshing = null;
       });
       await refreshing;

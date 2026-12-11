@@ -66,7 +66,7 @@ class InboundEmail(RecordMixin, SoftDeleteMixin, Base):
     message_id: Mapped[str | None] = mapped_column(Text, unique=True)
     from_email: Mapped[str | None] = mapped_column(String(254))
     subject: Mapped[str | None] = mapped_column(Text)
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     attachment_count: Mapped[int]
     processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(20))

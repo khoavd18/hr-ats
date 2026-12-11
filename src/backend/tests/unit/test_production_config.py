@@ -148,6 +148,7 @@ def test_prod_settings_rejects_committed_placeholder_secret_key() -> None:
 def test_ci_runs_all_n8n_contract_tests() -> None:
     ci = _read(".github/workflows/ci.yml")
     assert "permissions:\n  contents: read" in ci
+    assert "timeout-minutes: 25" in ci
     assert "automation/n8n/tests/calendar.test.cjs" in ci
     assert "automation/n8n/tests/report.test.cjs" in ci
     assert re.search(r"calendar\.test\.cjs\s+.*report\.test\.cjs", ci)

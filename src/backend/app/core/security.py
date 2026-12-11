@@ -16,8 +16,10 @@ from app.models.users import User
 
 ACCESS_SECONDS = 30 * 60
 REFRESH_SECONDS = 7 * 24 * 60 * 60
+MAX_SESSION_SECONDS = 30 * 24 * 60 * 60
 RESET_TOKEN_SECONDS = 30 * 60
 RESET_TOKEN_COOLDOWN_SECONDS = 60
+AUTH_RECORD_RETENTION_DAYS = 30
 password_hasher = PasswordHasher()
 # Equal-cost verification for missing accounts; the value is random and never usable for login.
 _dummy_hash = password_hasher.hash(secrets.token_urlsafe(32))
