@@ -408,7 +408,8 @@ def test_database_rejects_non_count_snapshot(db_session, snapshot):
 
 
 def test_new_service_scope_can_be_issued_and_database_accepts_all_five(db_session, account):
-    assert "reports:deliver" in SERVICE_SCOPES and len(SERVICE_SCOPES) == 5
+    assert "reports:deliver" in SERVICE_SCOPES and "jobs:publish" in SERVICE_SCOPES
+    assert len(SERVICE_SCOPES) == 6
     token_id, raw = issue_token(
         db_session, account.id, list(SERVICE_SCOPES), datetime.now(UTC) + timedelta(days=1)
     )

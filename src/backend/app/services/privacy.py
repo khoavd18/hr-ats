@@ -271,6 +271,17 @@ def freeze_candidate(session: Session, candidate_id: UUID, now: datetime) -> Non
     # id; keyed contact markers let the worker erase them instead (review F1).
     record_erased_contacts(session, first_freeze, now)
     freeze_calendars(session, [row.id for row in first_freeze])
+    if first_freeze:
+        from app.models.zalo import ZaloMessage
+
+        frozen_apps = select(Application.id).where(
+            Application.candidate_id.in_([row.id for row in first_freeze])
+        )
+        session.execute(
+            update(ZaloMessage)
+            .where(ZaloMessage.application_id.in_(frozen_apps), ZaloMessage.status == "queued")
+            .values(status="cancelled", scheduled_for=None, updated_at=now)
+        )
     # Durable denial of access even if storage is unavailable or the process dies.
     session.commit()
 
@@ -331,6 +342,11 @@ def purge_candidate(
                 processing_code=None,
                 parsed_json=null(),
                 error=None,
+                intake_consent_at=None,
+                intake_consent_version=None,
+                intake_consent_note=None,
+                intake_source_form=None,
+                intake_idempotency_hash=None,
             )
         )
         session.execute(
@@ -366,6 +382,22 @@ def purge_candidate(
         )
         session.execute(
             update(Offer).where(Offer.application_id.in_(apps)).values(notes=None, salary=None)
+        )
+        from app.models.zalo import ZaloMessage
+
+        session.execute(
+            update(ZaloMessage)
+            .where(ZaloMessage.application_id.in_(apps))
+            .values(
+                to_phone=None,
+                template_data=null(),
+                tracking_id=None,
+                external_message_id=None,
+                error_code=None,
+                scheduled_for=None,
+                status="cancelled",
+                deleted_at=now,
+            )
         )
         session.execute(
             update(Task)

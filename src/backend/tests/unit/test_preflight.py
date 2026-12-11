@@ -60,6 +60,8 @@ def test_preflight_passes_clean_production_config_skip_live(monkeypatch, tmp_pat
         "ocr",
         "storage",
         "smtp",
+        "email_oauth",
+        "zalo_zns",
     }
 
 

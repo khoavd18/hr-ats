@@ -23,6 +23,7 @@ def create_celery_app(settings: Settings) -> Celery:
             "app.workers.integration_webhooks",
             "app.workers.reports",
             "app.workers.retention",
+            "app.workers.zalo",
         ],
     )
     application.conf.update(
@@ -46,6 +47,7 @@ def create_celery_app(settings: Settings) -> Celery:
                 for name in (
                     "send_email_message",
                     "send_password_reset_email",
+                    "send_zalo_message",
                     "poll_inbox",
                     "remind_due_tasks",
                 )

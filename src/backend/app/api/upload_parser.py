@@ -40,7 +40,17 @@ class BoundedMultiPartParser(MultiPartParser):
         super().on_header_value(data, start, end)
 
 
-async def parse_upload(request: Request) -> FormData:
+async def parse_upload(
+    request: Request,
+    *,
+    max_files: int | None = None,
+    max_fields: int = 1,
+    max_part_size: int = 1024,
+    max_batch_bytes: int | None = None,
+) -> FormData:
+    files_limit = MAX_FILES if max_files is None else max_files
+    batch_limit = MAX_BATCH_BYTES if max_batch_bytes is None else max_batch_bytes
+
     def too_large() -> AppError:
         return AppError("UPLOAD_TOO_LARGE", "Lượt tải vượt giới hạn dung lượng.", 413)
 
@@ -52,7 +62,7 @@ async def parse_upload(request: Request) -> FormData:
                 raise ValueError
         except ValueError:
             raise MultiPartException("Invalid content length") from None
-        if size > MAX_BATCH_BYTES:
+        if size > batch_limit:
             raise too_large()
     content_type = request.headers.get("content-type", "")
     if len(content_type) > MAX_PART_HEADER_BYTES or not content_type.lower().startswith(
@@ -64,15 +74,15 @@ async def parse_upload(request: Request) -> FormData:
         received = 0
         async for chunk in request.stream():
             received += len(chunk)
-            if received > MAX_BATCH_BYTES:
+            if received > batch_limit:
                 raise too_large()
             yield chunk
 
     parser = BoundedMultiPartParser(
         request.headers,
         bounded_stream(),
-        max_files=MAX_FILES,
-        max_fields=1,
-        max_part_size=1024,
+        max_files=files_limit,
+        max_fields=max_fields,
+        max_part_size=max_part_size,
     )
     return await parser.parse()

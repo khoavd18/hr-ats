@@ -5,5 +5,5 @@ import { applicationPath } from "@/lib/application-link";
 export default async function ApplicationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!applicationPath.test(`/applications/${id}`)) notFound();
-  return <CandidateProfile applicationId={id} />;
+  return <CandidateProfile key={id} applicationId={id} />;
 }

@@ -93,10 +93,12 @@ def new_reset_token(settings: Settings) -> tuple[str, str]:
     return raw_token, reset_token_digest(raw_token, settings)
 
 
-def _reset_cipher_keys(settings: Settings) -> tuple[bytes, bytes]:
+def _scoped_cipher_keys(
+    enc_domain: bytes, mac_domain: bytes, settings: Settings
+) -> tuple[bytes, bytes]:
     master = settings.secret_key.get_secret_value().encode("utf-8")
-    enc_key = hmac.new(master, b"hr-ats:pwreset-enc-v1", hashlib.sha256).digest()
-    mac_key = hmac.new(master, b"hr-ats:pwreset-mac-v1", hashlib.sha256).digest()
+    enc_key = hmac.new(master, enc_domain, hashlib.sha256).digest()
+    mac_key = hmac.new(master, mac_domain, hashlib.sha256).digest()
     return enc_key, mac_key
 
 
@@ -111,30 +113,77 @@ def _hmac_ctr_stream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
     return bytes(blocks[:length])
 
 
-def seal_reset_token(token_id: UUID, raw_token: str, settings: Settings) -> str:
-    """Authenticate-encrypt a one-time reset token (HMAC-SHA256-CTR + Encrypt-then-MAC)."""
-    enc_key, mac_key = _reset_cipher_keys(settings)
+def _resolve_scoped_domains(
+    purpose: str, enc_domain: bytes | None, mac_domain: bytes | None
+) -> tuple[bytes, bytes, bool]:
+    if not purpose or not purpose.isascii():
+        raise ValueError("Scoped secret purpose must be non-empty ASCII")
+    if (enc_domain is None) != (mac_domain is None):
+        raise ValueError("enc_domain and mac_domain must be supplied together")
+    legacy = enc_domain is not None and mac_domain is not None
+    resolved_enc = enc_domain if enc_domain is not None else f"{purpose}:enc-v1".encode("ascii")
+    resolved_mac = mac_domain if mac_domain is not None else f"{purpose}:mac-v1".encode("ascii")
+    if not resolved_enc or not resolved_mac or resolved_enc == resolved_mac:
+        raise ValueError("enc_domain and mac_domain must be distinct and non-empty")
+    return resolved_enc, resolved_mac, legacy
+
+
+def _mac_input(aad_bytes: bytes, nonce: bytes, ciphertext: bytes, *, legacy: bool) -> bytes:
+    if legacy:
+        return b"v1:" + aad_bytes + b":" + nonce + ciphertext
+    return b"v2:" + len(aad_bytes).to_bytes(4, "big") + aad_bytes + nonce + ciphertext
+
+
+def seal_scoped_secret(
+    purpose: str,
+    aad: str,
+    plaintext: str,
+    settings: Settings,
+    *,
+    enc_domain: bytes | None = None,
+    mac_domain: bytes | None = None,
+) -> str:
+    """Authenticate-encrypt a non-empty UTF-8 secret (HMAC-SHA256-CTR + Encrypt-then-MAC)."""
+    if not plaintext:
+        raise ValueError("Scoped secret plaintext must be non-empty")
+    resolved_enc, resolved_mac, legacy = _resolve_scoped_domains(purpose, enc_domain, mac_domain)
+    enc_key, mac_key = _scoped_cipher_keys(resolved_enc, resolved_mac, settings)
     nonce = secrets.token_bytes(16)
-    plaintext = raw_token.encode("utf-8")
-    stream = _hmac_ctr_stream(enc_key, nonce, len(plaintext))
-    ciphertext = bytes(a ^ b for a, b in zip(plaintext, stream, strict=True))
-    aad = str(token_id).encode("ascii")
-    tag = hmac.new(mac_key, b"v1:" + aad + b":" + nonce + ciphertext, hashlib.sha256).digest()
+    raw = plaintext.encode("utf-8")
+    stream = _hmac_ctr_stream(enc_key, nonce, len(raw))
+    ciphertext = bytes(a ^ b for a, b in zip(raw, stream, strict=True))
+    aad_bytes = aad.encode("ascii")
+    tag = hmac.new(
+        mac_key, _mac_input(aad_bytes, nonce, ciphertext, legacy=legacy), hashlib.sha256
+    ).digest()
     return base64.urlsafe_b64encode(nonce + tag + ciphertext).decode("ascii")
 
 
-def open_reset_token(token_id: UUID, sealed: str, settings: Settings) -> str | None:
-    """Verify MAC and decrypt a sealed reset token; returns None on any tampering/mismatch."""
+def open_scoped_secret(
+    purpose: str,
+    aad: str,
+    sealed: str,
+    settings: Settings,
+    *,
+    enc_domain: bytes | None = None,
+    mac_domain: bytes | None = None,
+) -> str | None:
+    """Verify MAC and decrypt a sealed secret; returns None on any tampering or mismatch."""
     try:
+        resolved_enc, resolved_mac, legacy = _resolve_scoped_domains(
+            purpose, enc_domain, mac_domain
+        )
+        aad_bytes = aad.encode("ascii")
         blob = base64.urlsafe_b64decode(sealed.encode("ascii"))
     except (ValueError, UnicodeEncodeError):
         return None
     if len(blob) <= 48:
         return None
     nonce, tag, ciphertext = blob[:16], blob[16:48], blob[48:]
-    enc_key, mac_key = _reset_cipher_keys(settings)
-    aad = str(token_id).encode("ascii")
-    expected = hmac.new(mac_key, b"v1:" + aad + b":" + nonce + ciphertext, hashlib.sha256).digest()
+    enc_key, mac_key = _scoped_cipher_keys(resolved_enc, resolved_mac, settings)
+    expected = hmac.new(
+        mac_key, _mac_input(aad_bytes, nonce, ciphertext, legacy=legacy), hashlib.sha256
+    ).digest()
     if not hmac.compare_digest(tag, expected):
         return None
     stream = _hmac_ctr_stream(enc_key, nonce, len(ciphertext))
@@ -142,6 +191,30 @@ def open_reset_token(token_id: UUID, sealed: str, settings: Settings) -> str | N
         return bytes(a ^ b for a, b in zip(ciphertext, stream, strict=True)).decode("utf-8")
     except UnicodeDecodeError:
         return None
+
+
+def seal_reset_token(token_id: UUID, raw_token: str, settings: Settings) -> str:
+    """Authenticate-encrypt a one-time reset token (HMAC-SHA256-CTR + Encrypt-then-MAC)."""
+    return seal_scoped_secret(
+        "hr-ats:pwreset",
+        str(token_id),
+        raw_token,
+        settings,
+        enc_domain=b"hr-ats:pwreset-enc-v1",
+        mac_domain=b"hr-ats:pwreset-mac-v1",
+    )
+
+
+def open_reset_token(token_id: UUID, sealed: str, settings: Settings) -> str | None:
+    """Verify MAC and decrypt a sealed reset token; returns None on any tampering/mismatch."""
+    return open_scoped_secret(
+        "hr-ats:pwreset",
+        str(token_id),
+        sealed,
+        settings,
+        enc_domain=b"hr-ats:pwreset-enc-v1",
+        mac_domain=b"hr-ats:pwreset-mac-v1",
+    )
 
 
 def summarize_user_agent(user_agent: str | None) -> str:

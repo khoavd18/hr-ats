@@ -16,7 +16,7 @@ import {
 import { t } from "@/i18n/vi";
 import { api } from "@/lib/api";
 
-type Kind = "cv-scored" | "pipeline" | "overdue" | "daily-report" | "calendar";
+type Kind = "cv-scored" | "pipeline" | "overdue" | "daily-report" | "calendar" | "job-publishing";
 type Notification = { kind: Kind; enabled: boolean };
 type Delivery = {
   id: string;

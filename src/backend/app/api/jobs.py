@@ -19,9 +19,10 @@ from app.schemas.jobs import (
     JobResponse,
 )
 from app.schemas.pipeline import JobPipeline
+from app.schemas.publications import PublicationList, PublicationRead, PublishChannel
 from app.schemas.ranking import ApplicationRanking
 from app.services import export as job_export
-from app.services import jobs, pipeline, ranking
+from app.services import jobs, pipeline, publications, ranking
 
 
 def no_store(response: Response) -> None:
@@ -120,3 +121,30 @@ def update_job(job_id: UUID, data: JobPatch, session: DB, actor: CurrentUser, se
 @router.put("/jobs/{job_id}/members", response_model=JobResponse)
 def replace_members(job_id: UUID, data: JobMembersInput, session: DB, actor: CurrentUser):
     return jobs.replace_members(session, actor, job_id, data.user_ids)
+
+
+@router.get("/jobs/{job_id}/publications", response_model=PublicationList)
+def list_publications(job_id: UUID, session: DB, actor: CurrentUser):
+    return publications.list_publications(session, actor, job_id)
+
+
+@router.post("/jobs/{job_id}/publications/{channel}/publish", response_model=PublicationRead)
+def publish_job(
+    job_id: UUID,
+    channel: PublishChannel,
+    request: Request,
+    session: DB,
+    actor: CurrentUser,
+):
+    return publications.request_publish(session, actor, job_id, channel, ip=client_ip(request))
+
+
+@router.post("/jobs/{job_id}/publications/{channel}/unpublish", response_model=PublicationRead)
+def unpublish_job(
+    job_id: UUID,
+    channel: PublishChannel,
+    request: Request,
+    session: DB,
+    actor: CurrentUser,
+):
+    return publications.request_unpublish(session, actor, job_id, channel, ip=client_ip(request))

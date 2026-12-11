@@ -1,0 +1,53 @@
+{
+  "id": "HrAtsCvFormIntakeV01",
+  "name": "HR ATS - Nhận CV từ form ứng tuyển (W6)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "path": "hr-ats-apply",
+        "formTitle": "Nộp hồ sơ ứng tuyển",
+        "formDescription": "Chỉ kích hoạt biểu mẫu sau khi pháp chế xác nhận nội dung đồng ý xử lý dữ liệu cá nhân theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.",
+        "formFields": {
+          "values": [
+            { "fieldLabel": "job_id", "fieldType": "text", "requiredField": false },
+            {
+              "fieldLabel": "consent_accepted",
+              "fieldType": "dropdown",
+              "fieldOptions": { "values": [{ "option": "true" }, { "option": "false" }] },
+              "requiredField": true
+            },
+            { "fieldLabel": "consent_note", "fieldType": "text", "requiredField": true },
+            { "fieldLabel": "cv", "fieldType": "file", "multipleFiles": false, "requiredField": true }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [0, 0],
+      "id": "6a42c001-2c6e-4e28-92df-000000000001",
+      "name": "Application Form Trigger",
+      "webhookId": "6a42c001-2c6e-4e28-92df-000000000002"
+    },
+    {
+      "parameters": { "binaryPropertyName": "cv" },
+      "type": "CUSTOM.hrAtsCvIntake",
+      "typeVersion": 1,
+      "position": [260, 0],
+      "id": "6a42c001-2c6e-4e28-92df-000000000003",
+      "name": "Submit CV Form to HR ATS"
+    }
+  ],
+  "connections": {
+    "Application Form Trigger": {
+      "main": [[{ "node": "Submit CV Form to HR ATS", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}
