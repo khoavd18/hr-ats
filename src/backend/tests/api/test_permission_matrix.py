@@ -539,7 +539,7 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         db_session.add(
             WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/daily-report", enabled=True)
         )
-    if case.name.startswith(("job-pub", "service-pub-")):
+    if case.name.startswith(("job-pub", "job-unpub", "service-pub-")):
         settings.integration_webhooks_enabled = True
         monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
         records.job.status = JobStatus.open
