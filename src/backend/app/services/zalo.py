@@ -24,7 +24,7 @@ from app.schemas.zalo import (
     ZaloTemplatePatch,
     ZaloTemplateRead,
 )
-from app.services.applications import eligible_candidate
+from app.services.applications import application_for_update, eligible_candidate
 from app.services.audit import record_audit
 from app.services.profile import accessible_application
 from app.zalo.client import normalize_vn_phone
@@ -198,6 +198,57 @@ def list_messages(session: Session, actor: User, application_id: UUID) -> ZaloMe
     )
 
 
+def _locked_message_in_order(
+    session: Session, actor: User, message_id: UUID, *, lock_candidate: bool = True
+) -> tuple[ZaloMessage, Application]:
+    """Lock Application -> Candidate -> ZaloMessage consistently to avoid deadlock with freeze."""
+    application_id = session.scalar(
+        select(ZaloMessage.application_id).where(
+            ZaloMessage.id == message_id, ZaloMessage.deleted_at.is_(None)
+        )
+    )
+    if application_id is None:
+        raise AppError("NOT_FOUND", "Không tìm thấy tin nhắn Zalo.", 404)
+    application = application_for_update(session, application_id)
+    if application is None or application.deleted_at is not None:
+        raise AppError("NOT_FOUND", "Không tìm thấy tin nhắn Zalo.", 404)
+    authorize(actor, "emails.send", application, session=session)
+    if lock_candidate:
+        eligible_candidate(session, application.candidate_id, lock=True)
+    row = session.scalar(
+        select(ZaloMessage)
+        .where(
+            ZaloMessage.id == message_id,
+            ZaloMessage.application_id == application.id,
+            ZaloMessage.deleted_at.is_(None),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise AppError("NOT_FOUND", "Không tìm thấy tin nhắn Zalo.", 404)
+    return row, application
+
+
+def _consented_phone(candidate_phone: str | None, requested_phone: str | None) -> str:
+    stored = normalize_vn_phone(candidate_phone)
+    if stored is None:
+        raise AppError("INVALID_PHONE", "Số điện thoại Việt Nam của ứng viên không hợp lệ.", 422)
+    if requested_phone is not None:
+        requested = normalize_vn_phone(requested_phone)
+        if requested is None:
+            raise AppError(
+                "INVALID_PHONE", "Số điện thoại Việt Nam của ứng viên không hợp lệ.", 422
+            )
+        if requested != stored:
+            raise AppError(
+                "PHONE_MISMATCH",
+                "Số điện thoại gửi Zalo phải khớp với số điện thoại đã lưu trên hồ sơ ứng viên.",
+                422,
+            )
+    return stored
+
+
 def create_draft(
     session: Session,
     actor: User,
@@ -215,10 +266,7 @@ def create_draft(
             "Ứng viên chưa có bằng chứng đồng ý xử lý dữ liệu cá nhân nên chưa thể tạo tin Zalo.",
             422,
         )
-    raw_phone = body.to_phone if body.to_phone is not None else candidate.phone
-    normalized_phone = normalize_vn_phone(raw_phone)
-    if normalized_phone is None:
-        raise AppError("INVALID_PHONE", "Số điện thoại Việt Nam của ứng viên không hợp lệ.", 422)
+    normalized_phone = _consented_phone(candidate.phone, body.to_phone)
     template = session.get(ZaloTemplate, body.template_id)
     if template is None:
         raise AppError("NOT_FOUND", "Không tìm thấy mẫu Zalo ZNS.", 404)
@@ -255,14 +303,7 @@ def confirm_send(
     """Queue a previously previewed Zalo ZNS draft only after explicit HR confirmation."""
     from app.workers.zalo import send_zalo_message
 
-    row = session.scalar(
-        select(ZaloMessage)
-        .where(ZaloMessage.id == message_id, ZaloMessage.deleted_at.is_(None))
-        .with_for_update()
-    )
-    if row is None or row.application_id is None:
-        raise AppError("NOT_FOUND", "Không tìm thấy tin nhắn Zalo.", 404)
-    application = _require_application(session, actor, row.application_id, "emails.send")
+    row, application = _locked_message_in_order(session, actor, message_id, lock_candidate=True)
     if not get_settings().zalo_zns_enabled:
         raise AppError("INTEGRATION_DISABLED", "Chưa bật tính năng gửi tin Zalo ZNS.", 409)
     candidate = eligible_candidate(session, application.candidate_id)
@@ -274,8 +315,7 @@ def confirm_send(
         )
     if row.status not in {"draft", "failed"}:
         raise AppError("ZALO_INVALID_STATUS", "Chỉ có thể gửi tin nháp hoặc tin gửi lỗi.", 409)
-    if normalize_vn_phone(row.to_phone) is None:
-        raise AppError("INVALID_PHONE", "Số điện thoại Việt Nam của ứng viên không hợp lệ.", 422)
+    _consented_phone(candidate.phone, row.to_phone)
     template = session.get(ZaloTemplate, row.template_id) if row.template_id else None
     if template is None or not template.is_active:
         raise AppError("ZALO_TEMPLATE_INACTIVE", "Mẫu Zalo ZNS này đang ngừng sử dụng.", 409)
@@ -323,14 +363,7 @@ def confirm_send(
 def cancel_message(
     session: Session, actor: User, message_id: UUID, *, ip: str | None = None
 ) -> ZaloMessageRead:
-    row = session.scalar(
-        select(ZaloMessage)
-        .where(ZaloMessage.id == message_id, ZaloMessage.deleted_at.is_(None))
-        .with_for_update()
-    )
-    if row is None or row.application_id is None:
-        raise AppError("NOT_FOUND", "Không tìm thấy tin nhắn Zalo.", 404)
-    _require_application(session, actor, row.application_id, "emails.send")
+    row, _application = _locked_message_in_order(session, actor, message_id, lock_candidate=True)
     if row.status not in {"draft", "queued"}:
         raise AppError("ZALO_INVALID_STATUS", "Chỉ có thể huỷ tin nháp hoặc đang chờ gửi.", 409)
     row.status = "cancelled"

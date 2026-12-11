@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -37,8 +37,20 @@ class ZaloMessage(RecordMixin, SoftDeleteMixin, Base):
             name="ck_zalo_messages_template_data",
         ),
         CheckConstraint(
-            "status IN ('draft', 'queued', 'sent', 'failed', 'cancelled')",
+            "status IN ('draft', 'queued', 'sending', 'sent', 'failed', 'cancelled')",
             name="ck_zalo_messages_status",
+        ),
+        CheckConstraint(
+            "status NOT IN ('queued', 'sending', 'sent') "
+            "OR (confirmed_by IS NOT NULL AND confirmed_at IS NOT NULL)",
+            name="ck_zalo_messages_confirmed",
+        ),
+        Index(
+            "ix_zalo_messages_rate_window",
+            "status",
+            "sent_at",
+            "updated_at",
+            postgresql_where=text("status IN ('sent', 'sending')"),
         ),
     )
 

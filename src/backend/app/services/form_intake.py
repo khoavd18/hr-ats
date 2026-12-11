@@ -8,6 +8,7 @@ with real candidate submissions.
 import hashlib
 import hmac
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 from uuid import UUID
@@ -35,6 +36,7 @@ from app.workers.tasks import process_cv_file
 logger = logging.getLogger(__name__)
 MAX_CONSENT_AGE_DAYS = 30
 FORM_INTAKE_LOCK_NS = 0x4649
+_SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$", re.ASCII)
 
 
 class FormCvIntakeResponse(BaseModel):
@@ -104,6 +106,10 @@ def parse_consent_fields(
         code="INVALID_CONSENT",
         message="Phiên bản điều khoản đồng ý không hợp lệ.",
     )
+    if _SAFE_TOKEN_RE.fullmatch(version) is None:
+        raise AppError(
+            "INVALID_CONSENT", "Phiên bản điều khoản đồng ý chỉ gồm chữ, số, ., _, -.", 422
+        )
     note = _clean_single_line(
         raw_note if isinstance(raw_note, str) else None,
         max_length=500,
@@ -121,6 +127,8 @@ def parse_consent_fields(
             code="VALIDATION_ERROR",
             message="Tên biểu mẫu nguồn không hợp lệ.",
         )
+        if _SAFE_TOKEN_RE.fullmatch(source_form) is None:
+            raise AppError("VALIDATION_ERROR", "Tên biểu mẫu nguồn chỉ gồm chữ, số, ., _, -.", 422)
     idem_hash: str | None = None
     if raw_idempotency_key is not None and raw_idempotency_key != "":
         cleaned_key = raw_idempotency_key.strip()
@@ -157,8 +165,9 @@ def _record_intake_audit(
     cv_file_id: UUID,
     ip: str | None,
     has_job: bool,
-    consent_version: str,
+    consent_version: str | None,
     deduplicated: bool,
+    consent_persisted: bool,
 ) -> None:
     # Metadata only: never log filename, CV content, consent_note, or idempotency key.
     record_audit(
@@ -172,6 +181,7 @@ def _record_intake_audit(
             "has_job": has_job,
             "consent_version": consent_version,
             "deduplicated": deduplicated,
+            "consent_persisted": consent_persisted,
         },
     )
 
@@ -183,7 +193,11 @@ def _dispatch_or_fail(session: Session, cv_file_id: UUID) -> None:
         logger.error("CV form intake queue dispatch failed", extra={"cv_file_id": str(cv_file_id)})
         session.execute(
             update(CvFile)
-            .where(CvFile.id == cv_file_id, CvFile.status == ProcessingStatus.pending)
+            .where(
+                CvFile.id == cv_file_id,
+                CvFile.status == ProcessingStatus.pending,
+                CvFile.deleted_at.is_(None),
+            )
             .values(
                 status=ProcessingStatus.failed,
                 error=QUEUE_ERROR,
@@ -249,9 +263,10 @@ def ingest_form_cv(
                 sponsor_id=sponsor.id,
                 cv_file_id=file_id,
                 ip=ip,
-                has_job=job_id is not None,
-                consent_version=consent_version,
+                has_job=existing_idem.job_id is not None,
+                consent_version=existing_idem.intake_consent_version,
                 deduplicated=True,
+                consent_persisted=False,
             )
             session.commit()
             if retry_publish:
@@ -264,6 +279,12 @@ def ingest_form_cv(
     existing = session.scalar(select(CvFile).where(CvFile.sha256 == digest))
     if existing is not None:
         _assert_existing_accessible(session, sponsor, existing, job_id)
+        if existing.source != CandidateSource.form or existing.job_id != job_id:
+            raise AppError(
+                "DUPLICATE_CV",
+                "Tệp CV này đã tồn tại từ nguồn hoặc vị trí khác; cần HR kiểm tra thủ công.",
+                409,
+            )
         retry_publish = existing.status == ProcessingStatus.failed and existing.error == QUEUE_ERROR
         if retry_publish:
             existing.status = ProcessingStatus.pending
@@ -276,9 +297,10 @@ def ingest_form_cv(
             sponsor_id=sponsor.id,
             cv_file_id=file_id,
             ip=ip,
-            has_job=job_id is not None,
-            consent_version=consent_version,
+            has_job=existing.job_id is not None,
+            consent_version=existing.intake_consent_version,
             deduplicated=True,
+            consent_persisted=False,
         )
         session.commit()
         if retry_publish:
@@ -324,6 +346,7 @@ def ingest_form_cv(
             has_job=job_id is not None,
             consent_version=consent_version,
             deduplicated=False,
+            consent_persisted=True,
         )
         file_id = cv_file.id
         session.commit()

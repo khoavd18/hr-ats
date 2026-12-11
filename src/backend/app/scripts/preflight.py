@@ -284,6 +284,16 @@ def _check_email_oauth(settings: Settings) -> CheckResult:
             "EMAIL_OAUTH_UNUSED",
             "Email đang dùng chế độ xác thực mật khẩu mặc định.",
         )
+    if {settings.smtp_auth_mode, settings.imap_auth_mode} == {
+        "google_oauth2",
+        "microsoft_oauth2",
+    }:
+        return CheckResult(
+            "email_oauth",
+            "fail",
+            "EMAIL_OAUTH_PROVIDER_MISMATCH",
+            "Không thể cấu hình đồng thời hai nhà cung cấp OAuth2 khác nhau cho SMTP và IMAP.",
+        )
     if (
         _is_weak_secret(settings.email_oauth_client_id)
         or _is_weak_secret(settings.email_oauth_client_secret.get_secret_value())
@@ -319,6 +329,28 @@ def _check_email_oauth(settings: Settings) -> CheckResult:
     return CheckResult(
         "email_oauth", "ok", "EMAIL_OAUTH_CONFIG_OK", "Cấu hình OAuth2 email hợp lệ."
     )
+
+
+def _check_zalo_zns(settings: Settings) -> CheckResult:
+    if not settings.zalo_zns_enabled:
+        return CheckResult(
+            "zalo_zns",
+            "ok",
+            "ZALO_ZNS_DISABLED",
+            "Tính năng gửi tin Zalo ZNS đang tắt mặc định.",
+        )
+    if (
+        _is_weak_secret(settings.zalo_oa_app_id)
+        or _is_weak_secret(settings.zalo_oa_secret_key.get_secret_value())
+        or _is_weak_secret(settings.zalo_oa_refresh_token.get_secret_value())
+    ):
+        return CheckResult(
+            "zalo_zns",
+            "fail",
+            "ZALO_CREDENTIALS_MISSING",
+            "Thiếu hoặc còn giá trị mẫu THAY-BANG- cho thông tin Zalo OA/ZNS.",
+        )
+    return CheckResult("zalo_zns", "ok", "ZALO_ZNS_CONFIG_OK", "Cấu hình Zalo ZNS hợp lệ.")
 
 
 def _expected_alembic_heads() -> set[str]:
@@ -403,6 +435,7 @@ def run_preflight(settings: Settings, *, skip_live_deps: bool = False) -> list[C
         _check_storage(settings),
         _check_smtp(settings),
         _check_email_oauth(settings),
+        _check_zalo_zns(settings),
     ]
     if not skip_live_deps:
         results.append(_check_database(settings))

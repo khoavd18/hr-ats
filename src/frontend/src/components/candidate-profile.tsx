@@ -144,6 +144,7 @@ export function CandidateProfile({ applicationId }: { applicationId: string }) {
             <History activities={detail.data.activities} />
             <ProfileEmail applicationId={applicationId} email={detail.data.candidate.email} />
             <ZaloCompose
+              key={applicationId}
               applicationId={applicationId}
               phone={detail.data.candidate.phone}
               hasConsent={detail.data.candidate.consent_at !== null}

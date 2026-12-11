@@ -48,6 +48,7 @@ const errorKeys: Record<string, TranslationKey> = {
   INVALID_PUBLICATION_RECEIPT: "api.conflict",
   CONSENT_REQUIRED: "zalo.consentRequired",
   INVALID_PHONE: "zalo.invalidPhone",
+  PHONE_MISMATCH: "zalo.phoneMismatch",
   ZALO_TEMPLATE_EXISTS: "zaloTemplates.exists",
   ZALO_TEMPLATE_INACTIVE: "zalo.inactiveTemplate",
   ZALO_INVALID_STATUS: "zalo.invalidStatus",

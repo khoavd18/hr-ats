@@ -215,6 +215,7 @@ async def intake_form_cv(
             len(files) != 1
             or not isinstance(files[0], UploadFile)
             or set(form) - _FORM_INTAKE_FIELDS
+            or any(len(form.getlist(key)) != 1 for key in form)
         ):
             raise AppError("VALIDATION_ERROR", "Dữ liệu biểu mẫu nộp CV không hợp lệ.", 422)
         raw_job = form.get("job_id")
@@ -227,7 +228,10 @@ async def intake_form_cv(
                 raise AppError("VALIDATION_ERROR", "Vị trí tuyển dụng không hợp lệ.", 422) from None
         else:
             raise AppError("VALIDATION_ERROR", "Vị trí tuyển dụng không hợp lệ.", 422)
-        header_idem = request.headers.get("idempotency-key")
+        idem_headers = request.headers.getlist("idempotency-key")
+        if len(idem_headers) > 1:
+            raise AppError("VALIDATION_ERROR", "Không được gửi trùng header Idempotency-Key.", 422)
+        header_idem = idem_headers[0] if idem_headers else None
         form_idem_raw = form.get("idempotency_key")
         if form_idem_raw is not None and not isinstance(form_idem_raw, str):
             raise AppError("VALIDATION_ERROR", "Khóa chống gửi trùng không hợp lệ.", 422)

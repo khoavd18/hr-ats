@@ -7,8 +7,8 @@ import { QueryFeedback } from "@/components/query-feedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t } from "@/i18n/vi";
-import { api } from "@/lib/api";
+import { t, type TranslationKey } from "@/i18n/vi";
+import { api, ApiError } from "@/lib/api";
 
 export type ZaloTemplate = {
   id: string;
@@ -28,7 +28,7 @@ export type ZaloMessage = {
   template_name: string | null;
   to_phone: string | null;
   template_data: Record<string, string> | null;
-  status: "draft" | "queued" | "sent" | "failed" | "cancelled";
+  status: "draft" | "queued" | "sending" | "sent" | "failed" | "cancelled";
   external_message_id: string | null;
   error_code: string | null;
   confirmed_at: string | null;
@@ -38,6 +38,19 @@ export type ZaloMessage = {
 
 type MessageListResponse = { enabled: boolean; items: ZaloMessage[] };
 type TemplateListResponse = { items: ZaloTemplate[] };
+
+const failureKeys: Record<string, TranslationKey> = {
+  ZALO_RATE_LIMITED: "zalo.failedRateLimited",
+  INTEGRATION_DISABLED: "zalo.failedDisabled",
+  ZALO_TEMPLATE_INACTIVE: "zalo.failedInactiveTemplate",
+  PHONE_MISMATCH: "zalo.phoneMismatch",
+  CONSENT_REQUIRED: "zalo.consentRequired",
+};
+
+function safeErrorMessage(error: unknown): string | null {
+  if (!error) return null;
+  return error instanceof ApiError ? error.message : t("api.unknown");
+}
 
 export function ZaloCompose({
   applicationId,
@@ -51,17 +64,18 @@ export function ZaloCompose({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
-  const [toPhone, setToPhone] = useState(phone ?? "");
   const [values, setValues] = useState<Record<string, string>>({});
   const [confirmMessage, setConfirmMessage] = useState<ZaloMessage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const normalizedDisplayPhone = (phone ?? "").trim();
   const messagesKey = ["zalo-messages", applicationId];
   const templates = useQuery({
     queryKey: ["zalo-templates"],
     queryFn: ({ signal }) => api<TemplateListResponse>("/zalo/templates", { signal }),
     enabled: open,
     retry: false,
+    refetchOnWindowFocus: false,
   });
   const messages = useQuery({
     queryKey: messagesKey,
@@ -69,6 +83,13 @@ export function ZaloCompose({
       api<MessageListResponse>(`/applications/${applicationId}/zalo-messages`, { signal }),
     enabled: open,
     retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) =>
+      !query.state.error &&
+      query.state.data?.items.some((item) => item.status === "queued" || item.status === "sending")
+        ? 3000
+        : false,
   });
 
   const activeTemplates = (templates.data?.items ?? []).filter((item) => item.is_active);
@@ -86,7 +107,7 @@ export function ZaloCompose({
         method: "POST",
         body: JSON.stringify({
           template_id: chosen.id,
-          to_phone: toPhone.trim() || null,
+          to_phone: normalizedDisplayPhone || null,
           template_data: payloadData,
         }),
       });
@@ -116,8 +137,22 @@ export function ZaloCompose({
     },
   });
 
-  const errorMessage =
-    saveDraft.error?.message ?? sendMessage.error?.message ?? cancelMessage.error?.message;
+  function clearFeedback() {
+    setNotice(null);
+    saveDraft.reset();
+    sendMessage.reset();
+    cancelMessage.reset();
+  }
+
+  const errorMessage = safeErrorMessage(
+    saveDraft.error ?? sendMessage.error ?? cancelMessage.error,
+  );
+  const canConfirmData =
+    confirmMessage?.template_data && Object.keys(confirmMessage.template_data).length > 0
+      ? Object.entries(confirmMessage.template_data)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(" · ")
+      : "";
 
   return (
     <section aria-label={t("zalo.title")} className="space-y-3 border-t pt-5">
@@ -127,8 +162,9 @@ export function ZaloCompose({
           type="button"
           size="sm"
           variant="outline"
+          aria-expanded={open}
           onClick={() => {
-            setNotice(null);
+            clearFeedback();
             setOpen((prev) => !prev);
           }}
         >
@@ -157,66 +193,70 @@ export function ZaloCompose({
                 <p role="status" className="rounded-md border bg-muted p-3 text-sm">
                   {t("zalo.noConsent")}
                 </p>
-              ) : activeTemplates.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("zalo.noTemplates")}</p>
-              ) : (
-                <form
-                  className="space-y-3 rounded-md border p-3"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    setNotice(null);
-                    saveDraft.mutate();
-                  }}
-                >
-                  <label className="block space-y-1 text-sm">
-                    <span className="font-medium">{t("zalo.template")}</span>
-                    <select
-                      className="h-10 w-full rounded-md border bg-background px-3"
-                      value={chosen?.id ?? ""}
-                      onChange={(event) => {
-                        setSelectedTemplateId(event.target.value);
-                        setValues({});
-                      }}
-                    >
-                      {activeTemplates.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {`${tpl.name} (${tpl.template_id})`}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block space-y-1 text-sm">
-                    <span className="font-medium">{t("zalo.phone")}</span>
-                    <Input
-                      required
-                      maxLength={32}
-                      value={toPhone}
-                      onChange={(event) => setToPhone(event.target.value)}
-                    />
-                  </label>
-                  {chosen && chosen.param_keys.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-sm font-medium">{t("zalo.params")}</p>
-                      {chosen.param_keys.map((key) => (
-                        <label key={key} className="block space-y-1 text-sm">
-                          <span className="text-muted-foreground">{key}</span>
-                          <Input
-                            required
-                            maxLength={200}
-                            value={values[key] ?? ""}
-                            onChange={(event) =>
-                              setValues((prev) => ({ ...prev, [key]: event.target.value }))
-                            }
-                          />
-                        </label>
-                      ))}
+              ) : !normalizedDisplayPhone ? (
+                <p role="status" className="rounded-md border bg-muted p-3 text-sm">
+                  {t("zalo.noPhone")}
+                </p>
+              ) : templates.data && !templates.isError ? (
+                activeTemplates.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t("zalo.noTemplates")}</p>
+                ) : (
+                  <form
+                    className="space-y-3 rounded-md border p-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      clearFeedback();
+                      saveDraft.mutate();
+                    }}
+                  >
+                    <label className="block space-y-1 text-sm">
+                      <span className="font-medium">{t("zalo.template")}</span>
+                      <select
+                        className="h-10 w-full rounded-md border bg-background px-3"
+                        value={chosen?.id ?? ""}
+                        onChange={(event) => {
+                          setSelectedTemplateId(event.target.value);
+                          setValues({});
+                        }}
+                      >
+                        {activeTemplates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {`${tpl.name} (${tpl.template_id})`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="space-y-1 text-sm">
+                      <p className="font-medium">{t("zalo.phone")}</p>
+                      <p className="rounded-md border bg-muted/50 px-3 py-2 font-medium">
+                        {normalizedDisplayPhone}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{t("zalo.phoneHint")}</p>
                     </div>
-                  )}
-                  <Button type="submit" size="sm" disabled={saveDraft.isPending}>
-                    {t(saveDraft.isPending ? "common.processing" : "zalo.saveDraft")}
-                  </Button>
-                </form>
-              )}
+                    {chosen && chosen.param_keys.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium">{t("zalo.params")}</p>
+                        {chosen.param_keys.map((key) => (
+                          <label key={key} className="block space-y-1 text-sm">
+                            <span className="text-muted-foreground">{key}</span>
+                            <Input
+                              required
+                              maxLength={200}
+                              value={values[key] ?? ""}
+                              onChange={(event) =>
+                                setValues((prev) => ({ ...prev, [key]: event.target.value }))
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    <Button type="submit" size="sm" disabled={saveDraft.isPending}>
+                      {t(saveDraft.isPending ? "common.processing" : "zalo.saveDraft")}
+                    </Button>
+                  </form>
+                )
+              ) : null}
               {notice && (
                 <p role="status" className="text-sm">
                   {notice}
@@ -258,15 +298,26 @@ export function ZaloCompose({
                             ))}
                           </dl>
                         )}
+                        {item.status === "failed" && (
+                          <p className="text-xs text-destructive">
+                            {t(
+                              (item.error_code && failureKeys[item.error_code]) ||
+                                "zalo.failedHint",
+                            )}
+                          </p>
+                        )}
                         <div className="flex flex-wrap gap-2">
                           {(item.status === "draft" || item.status === "failed") && (
                             <Button
                               type="button"
                               size="sm"
                               disabled={!messages.data.enabled || sendMessage.isPending}
-                              onClick={() => setConfirmMessage(item)}
+                              onClick={() => {
+                                clearFeedback();
+                                setConfirmMessage(item);
+                              }}
                             >
-                              {t(item.status === "failed" ? "zalo.resend" : "zalo.send")}
+                              {t(item.status === "failed" ? "zalo.resend" : "zalo.sendTrigger")}
                             </Button>
                           )}
                           {(item.status === "draft" || item.status === "queued") && (
@@ -275,7 +326,10 @@ export function ZaloCompose({
                               size="sm"
                               variant="outline"
                               disabled={cancelMessage.isPending}
-                              onClick={() => cancelMessage.mutate(item.id)}
+                              onClick={() => {
+                                clearFeedback();
+                                cancelMessage.mutate(item.id);
+                              }}
                             >
                               {t("zalo.cancel")}
                             </Button>
@@ -297,7 +351,17 @@ export function ZaloCompose({
         }}
         title={t("zalo.confirmTitle")}
         description={
-          confirmMessage ? `${t("zalo.confirmDescription")} (${confirmMessage.to_phone ?? ""})` : ""
+          confirmMessage
+            ? [
+                t("zalo.confirmDescription"),
+                `${confirmMessage.template_name ?? confirmMessage.template_code ?? ""}${
+                  confirmMessage.to_phone ? ` (${confirmMessage.to_phone})` : ""
+                }`,
+                canConfirmData,
+              ]
+                .filter(Boolean)
+                .join(" — ")
+            : ""
         }
         confirmLabel={t("zalo.send")}
         onConfirm={async () => {

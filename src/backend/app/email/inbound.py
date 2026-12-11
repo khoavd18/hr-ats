@@ -452,11 +452,23 @@ def _authenticate_imap(mailbox: imaplib.IMAP4_SSL, settings: Settings) -> None:
         except OAuth2TokenError:
             raise ValueError("IMAP XOAUTH2 login failed") from None
 
+        sent = False
+
         def _respond(_challenge: bytes, data: bytes = payload) -> bytes:
+            nonlocal sent
+            if sent:
+                return b""
+            sent = True
             return data
 
-        if mailbox.authenticate("XOAUTH2", _respond)[0] == "OK":
-            return
+        try:
+            if mailbox.authenticate("XOAUTH2", _respond)[0] == "OK":
+                return
+        except imaplib.IMAP4.abort:
+            raise ValueError("IMAP XOAUTH2 login failed") from None
+        except imaplib.IMAP4.error:
+            if force_refresh:
+                raise ValueError("IMAP XOAUTH2 login failed") from None
     raise ValueError("IMAP XOAUTH2 login failed")
 
 

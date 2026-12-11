@@ -86,6 +86,8 @@ def test_cv_form_intake_denied_403_by_default_and_writes_denied_audit(client, db
             "INVALID_CONSENT",
         ),
         ({"consent_version": "   "}, "INVALID_CONSENT"),
+        ({"consent_version": "hr@example.invalid"}, "INVALID_CONSENT"),
+        ({"source_form": "bad form with spaces"}, "VALIDATION_ERROR"),
         ({"consent_note": "line1\nline2"}, "INVALID_CONSENT"),
         ({"extra_field": "unexpected"}, "VALIDATION_ERROR"),
     ],
@@ -205,12 +207,37 @@ def test_cv_form_intake_upload_idempotency_sha_dedupe_and_metadata_audit(
         db_session.scalars(select(AuditLog).where(AuditLog.action == "integration.cv_uploaded"))
     )
     assert len(audits) == 3
-    for entry in audits:
+    for idx, entry in enumerate(audits):
         serialized = str(entry.details)
         assert secret_note not in serialized
         assert "applicant-realname" not in serialized
         assert "tally-sub" not in serialized
-        assert set(entry.details) == {"has_job", "consent_version", "deduplicated"}
+        assert set(entry.details) == {
+            "has_job",
+            "consent_version",
+            "deduplicated",
+            "consent_persisted",
+        }
+        assert entry.details["consent_persisted"] is (idx == 0)
+
+    # Cross-job SHA-256 duplicate is rejected 409 instead of silently discarding new consent/job.
+    cross_job = client.post(
+        "/api/v1/integrations/cv-files",
+        headers=headers | {"Idempotency-Key": "tally-sub-003"},
+        files={"file": ("copy.pdf", PDF, "application/pdf")},
+        data=_valid_form(None),
+    )
+    assert cross_job.status_code == 409
+    assert cross_job.json()["error"]["code"] == "DUPLICATE_CV"
+
+    # Duplicate Idempotency-Key headers are rejected 422.
+    dup_hdr = client.post(
+        "/api/v1/integrations/cv-files",
+        headers=[*headers.items(), ("Idempotency-Key", "k1"), ("Idempotency-Key", "k2")],
+        files={"file": ("other.pdf", PDF, "application/pdf")},
+        data=_valid_form(data.job.id),
+    )
+    assert dup_hdr.status_code == 422
 
 
 def test_worker_propagates_form_consent_and_t29_purge_scrubs_intake_columns(
@@ -296,3 +323,53 @@ def test_erase_unlinked_file_scrubs_intake_columns_for_erased_contact(
     assert cv_row.intake_consent_note is None
     assert cv_row.intake_source_form is None
     assert cv_row.intake_idempotency_hash is None
+
+
+def test_form_intake_existing_candidate_requires_hr_identity_review(
+    client, db_session, intake_env, monkeypatch
+):
+    """Unverified public form CV matching an existing contact must not forge consent or merge."""
+    data, storage, _, headers, _ = intake_env
+    data.candidate.full_name = "Ứng viên Gốc"
+    data.candidate.email = "existing-victim@example.invalid"
+    data.candidate.consent_at = None
+    data.candidate.consent_note = None
+    db_session.commit()
+
+    res = client.post(
+        "/api/v1/integrations/cv-files",
+        headers=headers | {"Idempotency-Key": "tally-spoof-1"},
+        files={"file": ("spoof.pdf", PDF, "application/pdf")},
+        data=_valid_form(data.job.id, consent_version="spoof-v1", consent_note="forged consent"),
+    )
+    assert res.status_code == 201
+    cv_id = UUID(res.json()["cv_file_id"])
+
+    @contextmanager
+    def fake_worker_session():
+        yield db_session
+
+    monkeypatch.setattr(tasks, "worker_session", fake_worker_session)
+    monkeypatch.setattr(tasks, "build_storage", lambda _s: storage)
+    monkeypatch.setattr(tasks, "dispatch_score", Mock())
+    monkeypatch.setattr(
+        tasks,
+        "extract_text",
+        lambda *_a, **_k: ExtractResult(
+            text=(
+                "Họ tên: Tên Giả Mạo\nEmail: existing-victim@example.invalid\nKỹ năng: Python, SQL."
+            ),
+            method=ExtractionMethod.pdf_text,
+            page_count=1,
+        ),
+    )
+    tasks.process_cv_file(str(cv_id))
+
+    cv_row = db_session.get_one(CvFile, cv_id)
+    assert cv_row.status == ProcessingStatus.failed
+    assert cv_row.processing_code == "CV_IDENTITY_REVIEW_REQUIRED"
+    assert cv_row.candidate_id is None
+    db_session.refresh(data.candidate)
+    assert data.candidate.full_name == "Ứng viên Gốc"
+    assert data.candidate.consent_at is None
+    assert data.candidate.consent_note is None

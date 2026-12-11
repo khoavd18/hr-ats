@@ -14,7 +14,7 @@ ZaloPurpose = Literal[
     "offer_notice",
     "rejection_notice",
 ]
-ZaloStatus = Literal["draft", "queued", "sent", "failed", "cancelled"]
+ZaloStatus = Literal["draft", "queued", "sending", "sent", "failed", "cancelled"]
 _TEMPLATE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$", re.ASCII)
 _PARAM_KEY_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$", re.ASCII)
 

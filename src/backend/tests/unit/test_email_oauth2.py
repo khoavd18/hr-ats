@@ -166,7 +166,7 @@ def test_error_sanitization_and_control_char_rejection():
 
 
 def test_smtp_xoauth2_formats_sasl_and_retries_after_334_once(monkeypatch):
-    settings = _oauth_settings(smtp_tls=False)
+    settings = _oauth_settings(smtp_host="127.0.0.1", smtp_tls=False)
     tokens = iter(["STALE_TOKEN", "FRESH_TOKEN"])
     monkeypatch.setattr(smtp, "get_access_token", lambda *_a, **_k: next(tokens))
 
@@ -212,7 +212,7 @@ def test_smtp_xoauth2_formats_sasl_and_retries_after_334_once(monkeypatch):
 
 
 def test_smtp_xoauth2_raises_sanitized_auth_error_on_535(monkeypatch):
-    settings = _oauth_settings(smtp_tls=False)
+    settings = _oauth_settings(smtp_host="127.0.0.1", smtp_tls=False)
     monkeypatch.setattr(smtp, "get_access_token", lambda *_a, **_k: "SECRET_TOK")
 
     class _RejectSMTP:
@@ -233,6 +233,51 @@ def test_smtp_xoauth2_raises_sanitized_auth_error_on_535(monkeypatch):
         smtp.deliver(settings, MIMEMessage(), "candidate@example.invalid")
     assert b"SECRET_TOK" not in exc.value.smtp_error
     assert b"SECRET_UPSTREAM_DETAIL" not in exc.value.smtp_error
+
+    # Non-loopback plaintext SMTP XOAUTH2 is blocked even outside prod.
+    remote_plain = _oauth_settings(smtp_host="smtp.gmail.com", smtp_tls=False)
+    monkeypatch.setattr(smtplib, "SMTP", lambda *_a, **_k: _RejectSMTP())
+    with pytest.raises(smtplib.SMTPAuthenticationError) as tls_exc:
+        smtp.deliver(remote_plain, MIMEMessage(), "candidate@example.invalid")
+    assert tls_exc.value.smtp_code == 530
+
+    # Mixed providers across SMTP and IMAP are rejected at Settings validation.
+    with pytest.raises(ValidationError):
+        _oauth_settings(smtp_auth_mode="google_oauth2", imap_auth_mode="microsoft_oauth2")
+
+    # Oversized OAuth2 token response (> 64 KiB) is rejected.
+    huge = httpx.MockTransport(lambda _r: httpx.Response(200, content=b"x" * 70_000))
+    with pytest.raises(oauth2.OAuth2TokenError):
+        oauth2.get_access_token(
+            "google_oauth2",
+            "hr@example.invalid",
+            settings,
+            transport=huge,
+            redis_client=_FakeRedis(),
+        )
+
+
+def test_imap_xoauth2_aborts_continuation_and_retries_on_imap_error(monkeypatch):
+    settings = _oauth_settings()
+    tokens = iter(["STALE_IMAP", "FRESH_IMAP"])
+    monkeypatch.setattr(inbound, "get_access_token", lambda *_a, **_k: next(tokens))
+    exchanges: list[list[bytes]] = []
+
+    class _RetryIMAP:
+        def authenticate(self, _mechanism: str, callback):
+            sent = [callback(b"")]
+            if len(exchanges) == 0:
+                sent.append(callback(b"eyJzdGF0dXMiOiI0MDAifQ=="))
+                exchanges.append(sent)
+                raise inbound.imaplib.IMAP4.error("AUTHENTICATIONFAILED raw detail")
+            exchanges.append(sent)
+            return ("OK", [b"Success"])
+
+    inbound._authenticate_imap(_RetryIMAP(), settings)  # type: ignore[arg-type]
+    assert exchanges == [
+        [b"user=hr@example.invalid\x01auth=Bearer STALE_IMAP\x01\x01", b""],
+        [b"user=hr@example.invalid\x01auth=Bearer FRESH_IMAP\x01\x01"],
+    ]
 
 
 def test_imap_poll_inbox_uses_xoauth2_without_password(monkeypatch):
@@ -288,9 +333,22 @@ def test_preflight_validates_email_oauth_settings(tmp_path: Path):
         "email_oauth_client_secret": SecretStr("client-secret"),
         "email_oauth_refresh_token": SecretStr("refresh-token"),
     }
-    no_tls = {r.name: r for r in preflight.run_preflight(Settings(**base), skip_live_deps=True)}
+    with pytest.raises(ValidationError):
+        Settings(**base)
+    no_tls_settings = Settings(**(base | {"smtp_tls": True})).model_copy(update={"smtp_tls": False})
+    no_tls = {r.name: r for r in preflight.run_preflight(no_tls_settings, skip_live_deps=True)}
     assert no_tls["email_oauth"].status == "fail"
     assert no_tls["email_oauth"].code == "SMTP_OAUTH_TLS_REQUIRED"
+
+    bad_zalo = {
+        r.name: r
+        for r in preflight.run_preflight(
+            Settings(**(base | {"smtp_tls": True, "zalo_zns_enabled": True})),
+            skip_live_deps=True,
+        )
+    }
+    assert bad_zalo["zalo_zns"].status == "fail"
+    assert bad_zalo["zalo_zns"].code == "ZALO_CREDENTIALS_MISSING"
 
     placeholder = {
         r.name: r
