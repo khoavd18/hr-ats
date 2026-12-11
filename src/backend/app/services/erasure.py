@@ -103,6 +103,11 @@ def erase_unlinked_file(session: Session, storage: Storage, file: CvFile, now: d
     file.parse_model = None
     file.parse_prompt_version = None
     file.error = None
+    file.intake_consent_at = None
+    file.intake_consent_version = None
+    file.intake_consent_note = None
+    file.intake_source_form = None
+    file.intake_idempotency_hash = None
     file.status = ProcessingStatus.failed
     file.deleted_at = now
     session.execute(
