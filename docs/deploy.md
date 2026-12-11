@@ -14,7 +14,7 @@
 **Lưu ý:**
 - Model embedding `BAAI/bge-m3` cần ~1.5 GB ổ đĩa (lưu trong volume `ai_models`, tải một lần) và **~2 GB RAM cho mỗi tiến trình** `uvicorn`/`celery` gọi embedding. Điều chỉnh `API_WORKERS` và `WORKER_CONCURRENCY` theo dung lượng RAM thực tế để tránh OOM.
 - Nếu dùng Tesseract OCR với nhiều CV scan cùng lúc, cần thêm CPU.
-- Trước khi dùng với dữ liệu ứng viên thật, cần rà soát bản quyền `PyMuPDF` (AGPL/commercial), chốt provider/model trong `docs/ml/llm-contract.md` và xác nhận pháp chế theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15.
+- Trước khi dùng với dữ liệu ứng viên thật, cần rà soát bản quyền `PyMuPDF` (AGPL/commercial), chốt provider/model trong `docs/ml/llm-contract.md`, xác nhận pháp chế theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và hoàn tất từng mục trong [checklist nghiệm thu staging/production](go-live-checklist.md).
 
 ---
 
@@ -187,7 +187,7 @@ bản nếu cần gỡ vhost n8n. Volume PostgreSQL và n8n được giữ cho l
 
 ## Backup database và file CV hằng ngày
 
-Khi dùng `STORAGE_BACKEND=local`, cần sao lưu **đồng thời** PostgreSQL và volume `storage_data` (nếu chỉ sao lưu DB, bản khôi phục sẽ thiếu file CV gốc). Lưu ý pháp lý (`docs/specs/open-questions.md` #108): bản sao lưu giữ file tối đa 14 ngày; pháp chế cần xác nhận chính sách xoá backup đối với yêu cầu xoá dữ liệu cá nhân.
+Khi dùng `STORAGE_BACKEND=local`, cần sao lưu **đồng thời** PostgreSQL và volume `storage_data` (nếu chỉ sao lưu DB, bản khôi phục sẽ thiếu file CV gốc). Tạo thư mục riêng `src/backend/var/storage-backups` thuộc quyền ghi của container `api` (`uid 1000`: `mkdir -p src/backend/var/storage-backups && sudo chown 1000:1000 src/backend/var/storage-backups && chmod 700 src/backend/var/storage-backups`) tách khỏi `src/backend/var/backups` của `db`. Lưu ý pháp lý (`docs/specs/open-questions.md` #108): bản sao lưu giữ file tối đa 14 ngày; pháp chế cần xác nhận chính sách xoá backup đối với yêu cầu xoá dữ liệu cá nhân.
 
 ### Cài đặt tự động (cron trên máy host)
 
@@ -197,7 +197,7 @@ crontab -e
 
 # Backup DB lúc 2:00 SA và backup file CV lúc 2:10 SA hằng ngày
 0 2 * * * docker compose --env-file /srv/hr-ats/.env.prod -f /srv/hr-ats/docker-compose.prod.yml exec -T db /backup/backup-db.sh >> /srv/hr-ats/src/backend/var/backups/backup.log 2>&1
-10 2 * * * docker compose --env-file /srv/hr-ats/.env.prod -f /srv/hr-ats/docker-compose.prod.yml run --rm --no-deps -v /srv/hr-ats/src/backend/scripts/backup:/backup:ro -v /srv/hr-ats/src/backend/var/backups:/backups --entrypoint bash api /backup/backup-storage.sh >> /srv/hr-ats/src/backend/var/backups/backup-storage.log 2>&1
+10 2 * * * docker compose --env-file /srv/hr-ats/.env.prod -f /srv/hr-ats/docker-compose.prod.yml run --rm --no-deps -v /srv/hr-ats/src/backend/scripts/backup:/backup:ro -v /srv/hr-ats/src/backend/var/storage-backups:/backups --entrypoint bash api /backup/backup-storage.sh >> /srv/hr-ats/src/backend/var/storage-backups/backup-storage.log 2>&1
 ```
 
 ### Chạy backup thủ công
@@ -206,25 +206,25 @@ crontab -e
 # 1. Backup PostgreSQL
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T db /backup/backup-db.sh
 
-# 2. Backup file CV (STORAGE_BACKEND=local)
+# 2. Backup file CV (STORAGE_BACKEND=local, tạo archive quyền 0600 nhờ umask 077)
 docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm --no-deps \
     -v "$(pwd)/src/backend/scripts/backup:/backup:ro" \
-    -v "$(pwd)/src/backend/var/backups:/backups" \
+    -v "$(pwd)/src/backend/var/storage-backups:/backups" \
     --entrypoint bash api /backup/backup-storage.sh
 ```
 
 ### Kiểm tra các bản backup
 
 ```bash
-ls -lh src/backend/var/backups/
+ls -lh src/backend/var/backups/ src/backend/var/storage-backups/
 ```
 
-Backup DB (`hr_ats_*.sql.gz`) và file CV (`storage_*.tar.gz`) đều lưu tại `src/backend/var/backups/` trên máy chủ. Cả hai script tự dọn bản cũ hơn 14 ngày. Sao lưu ra ngoài máy chủ (mã hoá):
+Backup DB (`hr_ats_*.sql.gz`) lưu tại `src/backend/var/backups/` và backup file CV (`storage_*.tar.gz`) lưu tại `src/backend/var/storage-backups/`. Cả hai script tự dọn bản cũ hơn 14 ngày. Sao lưu ra ngoài máy chủ (mã hoá):
 
 ```bash
 # Ví dụ copy cặp backup mới nhất ra thư mục mount ngoài
 cp "$(ls -t src/backend/var/backups/hr_ats_*.sql.gz | head -1)" /mnt/backup/
-cp "$(ls -t src/backend/var/backups/storage_*.tar.gz | head -1)" /mnt/backup/
+cp "$(ls -t src/backend/var/storage-backups/storage_*.tar.gz | head -1)" /mnt/backup/
 ```
 
 ---
@@ -247,7 +247,7 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T db \
 # 4. Khôi phục file CV (nếu dùng STORAGE_BACKEND=local)
 docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm --no-deps \
     -v "$(pwd)/src/backend/scripts/backup:/backup:ro" \
-    -v "$(pwd)/src/backend/var/backups:/backups:ro" \
+    -v "$(pwd)/src/backend/var/storage-backups:/backups:ro" \
     --entrypoint bash api /backup/restore-storage.sh /backups/storage_20260101_021000.tar.gz
 
 # 5. Kiểm tra preflight và khởi động lại
