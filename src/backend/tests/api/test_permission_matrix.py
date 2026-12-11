@@ -27,6 +27,7 @@ from app.models import (
     IntegrationEvent,
     Interview,
     JobMember,
+    JobPublication,
     Offer,
     Placement,
     ReportDelivery,
@@ -37,7 +38,7 @@ from app.models import (
     UserSession,
     WebhookEndpoint,
 )
-from app.models.enums import ApplicationStage, ProcessingStatus
+from app.models.enums import ApplicationStage, JobStatus, ProcessingStatus
 from app.models.users import UserRole
 from app.services.integration_tokens import SERVICE_SCOPES, issue_token
 from app.storage import LocalStorage
@@ -270,6 +271,28 @@ CASES = [
             "google_event_id": "$google_event_id",
         },
     ),
+    Case("job-publications-list", "GET", "/jobs/{job_id}/publications", "manager"),
+    Case("job-publish", "POST", "/jobs/{job_id}/publications/{channel}/publish", "manager"),
+    Case("job-unpublish", "POST", "/jobs/{job_id}/publications/{channel}/unpublish", "manager"),
+    Case(
+        "service-pub-snapshot",
+        "GET",
+        "/integrations/publications/{job_id}/{channel}",
+        "service",
+    ),
+    Case(
+        "service-pub-receipt",
+        "POST",
+        "/integrations/publications/{job_id}/{channel}/receipt",
+        "service",
+        {
+            "delivery_id": "$pub_delivery_id",
+            "revision": 1,
+            "status": "published",
+            "external_id": "ext-matrix-1",
+            "external_url": "https://boards.example.invalid/jobs/1",
+        },
+    ),
     Case("email-list", "GET", "/email-messages", params={"application_id": "$application_id"}),
     Case(
         "email-choices",
@@ -478,6 +501,14 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         db_session.add(
             WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/daily-report", enabled=True)
         )
+    if case.name.startswith(("job-pub", "service-pub-")):
+        settings.integration_webhooks_enabled = True
+        monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
+        records.job.status = JobStatus.open
+        db_session.add(
+            WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/job-publishing", enabled=True)
+        )
+        monkeypatch.setattr(deliver_integration_webhooks, "delay", Mock())
     app.dependency_overrides[get_settings] = lambda: settings
     cv_file = CvFile(
         candidate_id=records.candidate.id,
@@ -526,6 +557,29 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         from app.services.calendar_sync import queue_calendar
 
         calendar_delivery_id = queue_calendar(db_session, interview)
+    pub_delivery_id = None
+    if case.name in {"job-unpublish", "service-pub-snapshot", "service-pub-receipt"}:
+        from app.services.integration_events import queue_notification
+
+        db_session.add(
+            JobPublication(
+                id=uuid4(),
+                job_id=records.job.id,
+                channel="webhook",
+                status="published" if case.name == "job-unpublish" else "pending",
+                action="publish",
+                revision=1,
+                synced_revision=1 if case.name == "job-unpublish" else 0,
+            )
+        )
+        db_session.flush()
+        pub_delivery_id = queue_notification(
+            db_session,
+            "job.publication_changed",
+            uuid4(),
+            {"job_id": str(records.job.id), "channel": "webhook", "revision": 1},
+            datetime.now(UTC),
+        )
     message = EmailMessage(
         application_id=records.application.id,
         template_id=template.id,
@@ -659,6 +713,8 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         "report_recipient_id": str(report_recipient_id),
         "report_delivery_id": str(report_delivery_id),
         "report_event_id": str(report_event_id),
+        "channel": "webhook",
+        "pub_delivery_id": str(pub_delivery_id),
     }
     return ids, records, published, service_auth
 
@@ -691,6 +747,7 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
         ReportDraft,
         ReportDelivery,
         IntegrationEvent,
+        JobPublication,
     )
     before = [db_session.scalar(select(func.count()).select_from(model)) for model in models]
     old_name, old_title, old_owner = (

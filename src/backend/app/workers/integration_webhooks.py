@@ -43,7 +43,11 @@ def send_event(
             separators=(",", ":"),
             sort_keys=True,
         ).encode()
-        timeout = 30.0 if path in {PATHS["calendar"], PATHS["daily-report"]} else HTTP_TIMEOUT
+        timeout = (
+            30.0
+            if path in {PATHS["calendar"], PATHS["daily-report"], PATHS["job-publishing"]}
+            else HTTP_TIMEOUT
+        )
         deadline = monotonic() + timeout
         with httpx.stream(
             "POST",

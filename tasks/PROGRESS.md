@@ -44,7 +44,7 @@
 | T40 | done | 2026-11-25 | VERIFIED: W4 báo cáo Telegram, một snapshot tổng hợp mỗi ngày Việt Nam. Workflow thứ tư đã import và kiểm chữ ký, ACK, replay với Telegram giả. Đã merge PR #3. |
 | T41 | done | 2026-12-11 | VERIFIED: W3 Google Calendar một chiều, revision/ETag, callback có scope/quyền Job, đổi giờ/hủy/thử lại và xử lý freeze hồ sơ. 16 API lịch, 10 Node và toàn bộ 19 E2E đạt; đã merge PR #4 (`e275e35`, CI #48723428924 xanh). Google thật NOT TESTED; xem `docs/go-live-checklist.md`. |
 | T42 | todo | 2026-11-25 | Tuỳ chọn, cần pháp chế và duyệt riêng. |
-| T43 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
+| T43 | review | 2026-12-11 | VERIFIED (chờ push/PR/merge): W7 đăng tin tuyển dụng thủ công (tắt mặc định), bảng `job_publications` (`0023_job_publications`), scope `jobs:publish`, outbox `job.publication_changed` không PII, receipt kiểm tra `delivery_id`/`revision`/URL HTTPS công khai, n8n W7 (`job-publishing.json` + custom node) và thẻ tải lười `JobPublicationsCard` có `ConfirmDialog` cho `admin`/`lead`. Kênh ngoài live NOT TESTED. |
 | T44 | done | 2026-12-11 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Đã merge PR #4 (`e275e35`, CI #48723428924 xanh). |
 | T45 | done | 2026-12-11 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration 0017, giữ KPI draft. Đã merge PR #4 (`e275e35`, CI #48723428924 xanh: backend 2759 pass/0 skip, frontend 213 pass, n8n 18 pass). |
 | T46 | done | 2026-12-11 | VERIFIED: tài khoản đa thiết bị (`user_sessions`, tối đa 10 phiên), xoay/chống phát lại refresh token, quên/đặt lại mật khẩu qua email (niêm phong Encrypt-then-MAC tạm trong Redis + `GETDEL`, link fragment `#token=`, cooldown 60s/tài khoản, trần giờ SMTP, chống dò email), admin đặt lại mật khẩu có audit và trang `/account`, `/forgot-password`, `/reset-password`. Migration `0018_sessions_password_reset`; đã vá theo `tasks/reviews/review-a-t49.md` và merge PR #4 (`e275e35`). |
@@ -54,6 +54,27 @@
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T43 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T43-job-publishing`, tách từ `main` `1f3e594`, tắt mặc định):
+  - Migration `0023_job_publications` thêm bảng `job_publications` và mở rộng constraint
+    `ck_integration_token_scopes` thêm phạm vi `jobs:publish` (6 scopes).
+  - Thêm `app/schemas/publications.py`, `app/services/publications.py`, quyền `jobs.publish`
+    (`admin`/`lead` only), 3 route dưới `/api/v1/jobs/{job_id}/publications*` và 2 route service
+    dưới `/api/v1/integrations/publications/{job_id}/{channel}*`. Không tự đăng khi tạo/sửa Job;
+    snapshot loại bỏ khoảng lương, owner và liên hệ `HiringUnit` (xem câu hỏi #116).
+  - Cập nhật `HrAtsNotification.node.js`, thêm `HrAtsJobPublishing.credentials.js`,
+    `HrAtsJobPublishing.node.js`, template `automation/n8n/workflows/job-publishing.json`
+    (`active: false`, không lưu execution payload) và `automation/n8n/tests/job-publishing.test.cjs`
+    (đưa vào `.github/workflows/ci.yml`).
+  - Thêm `JobPublicationsCard` tải lười có hộp thoại xác nhận trong tab thông tin Job, thêm nhãn
+    `integrations.kind.job-publishing` và ánh xạ mã lỗi `INTEGRATION_DISABLED`/`JOB_NOT_OPEN`/
+    `NOT_PUBLISHED`.
+  - Spec: `docs/specs/12-job-publishing-form-intake.md`, `tasks/T43-job-publishing.md`.
+  - Kiểm thử: `ruff`, `mypy` (139 tệp), 14 test backend (`test_database`, `test_job_publications`,
+    `test_report_approvals`), 37 ca `test_permission_matrix` (`job-pub`/`service-pub`/`inventory`),
+    23/23 test `node --test`. NOT TESTED: gọi live tới webhook đối tác / LinkedIn / Facebook API.
 
 ## Minor Hardening & CI · 2026-12-11 · review
 

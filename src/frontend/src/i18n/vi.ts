@@ -537,6 +537,7 @@ export const vi = {
   "integrations.kind.pipeline": "Thay đổi tiến độ và lịch phỏng vấn",
   "integrations.kind.overdue": "Việc cần làm đã quá hạn",
   "integrations.kind.daily-report": "Báo cáo đã duyệt",
+  "integrations.kind.job-publishing": "Đăng tin tuyển dụng",
   "integrations.enabled": "Đã bật",
   "integrations.disabled": "Đã tắt",
   "integrations.enable": "Bật",
@@ -1067,6 +1068,37 @@ export const vi = {
   "reports.source.glints": "Glints",
   "reports.source.direct_email": "Email trực tiếp / khác",
   "recruitment.alreadyCompleted": "Lịch phỏng vấn này đã được ghi nhận kết quả.",
+  "publications.open": "Quản lý đăng tin tuyển dụng",
+  "publications.close": "Ẩn bảng đăng tin",
+  "publications.title": "Đăng tin ra kênh tuyển dụng",
+  "publications.description":
+    "Chỉ quản trị viên hoặc trưởng nhóm chủ động bấm đăng hoặc gỡ tin; hệ thống không tự đăng khi tạo vị trí mới.",
+  "publications.disabledNotice":
+    "Tính năng đăng tin đang tắt. Liên hệ quản trị hệ thống để bật kết nối trong mục Tích hợp.",
+  "publications.mustBeOpen": "Vị trí cần ở trạng thái Đang mở mới có thể gửi yêu cầu đăng tin mới.",
+  "publications.channel.webhook": "Cổng đăng tin đối tác",
+  "publications.channel.linkedin": "LinkedIn",
+  "publications.channel.facebook": "Facebook",
+  "publications.status.not_published": "Chưa đăng",
+  "publications.status.pending": "Đang xử lý",
+  "publications.status.published": "Đã đăng",
+  "publications.status.unpublished": "Đã gỡ",
+  "publications.status.failed": "Thất bại",
+  "publications.publish": "Đăng tin",
+  "publications.republish": "Đăng lại",
+  "publications.unpublish": "Gỡ tin",
+  "publications.viewPost": "Mở bài đăng",
+  "publications.syncFailed": "Lần đồng bộ gần nhất không thành công. Bạn có thể thử gửi lại.",
+  "publications.confirmPublishTitle": "Xác nhận đăng tin tuyển dụng",
+  "publications.confirmPublishDescription":
+    "Hệ thống sẽ gửi nội dung mô tả vị trí (không kèm thông tin cá nhân hay email nội bộ) sang kênh đã chọn:",
+  "publications.confirmUnpublishTitle": "Xác nhận gỡ tin tuyển dụng",
+  "publications.confirmUnpublishDescription":
+    "Hệ thống sẽ gửi yêu cầu gỡ bài tuyển dụng khỏi kênh đã chọn:",
+  "publications.disabledError": "Kết nối này hiện chưa được bật.",
+  "publications.jobNotOpenError": "Chỉ có thể đăng tin cho vị trí đang mở tuyển.",
+  "publications.notPublishedError": "Vị trí này chưa có yêu cầu đăng tin trên kênh đã chọn.",
+  "publications.queued": "Đã gửi yêu cầu đồng bộ tin tuyển dụng.",
 } as const;
 
 export type TranslationKey = keyof typeof vi;

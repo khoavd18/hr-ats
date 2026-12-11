@@ -6,6 +6,7 @@ from app.models.email import EmailMessage, EmailTemplate, InboundEmail
 from app.models.integrations import (
     IntegrationEvent,
     IntegrationToken,
+    JobPublication,
     OverdueWebhookEvent,
     WebhookEndpoint,
 )
@@ -37,6 +38,7 @@ __all__ = [
     "InterviewScorecard",
     "Job",
     "JobMember",
+    "JobPublication",
     "LlmUsageEvent",
     "Offer",
     "OverdueWebhookEvent",

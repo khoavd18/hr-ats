@@ -89,7 +89,12 @@ def authorize(
             allowed = user.role == UserRole.admin
         elif action == "cv_bank.merge":
             allowed = user.role in {UserRole.admin, UserRole.lead}
-        elif action in {"email_templates.manage", "hiring_units.manage", "mailbox.view"}:
+        elif action in {
+            "email_templates.manage",
+            "hiring_units.manage",
+            "mailbox.view",
+            "jobs.publish",
+        }:
             allowed = user.role in {UserRole.admin, UserRole.lead}
         elif action in {
             "jobs.view",

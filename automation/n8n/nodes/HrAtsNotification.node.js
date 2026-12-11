@@ -11,7 +11,9 @@ const routes = {
   "/webhook/hr-ats/overdue": ["task.overdue"],
   "/webhook/hr-ats/daily-report": ["report.approved"],
   "/webhook/hr-ats/calendar": ["interview.calendar_changed"],
+  "/webhook/hr-ats/job-publishing": ["job.publication_changed"],
 };
+const publishChannels = new Set(["webhook", "linkedin", "facebook"]);
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const levels = { high: "Cao", medium: "Trung bình", low: "Thấp", insufficient: "Chưa đủ dữ liệu" };
 const stages = {
@@ -108,6 +110,19 @@ function authorizeRequest(headers, raw, path, secret, origin, now) {
     ) return null;
     return { event_id: event.event_id, event_type: event.event_type, [reference]: id,
       ...(reference === "report_id" ? { revision } : {}) };
+  }
+  if (path === "/webhook/hr-ats/job-publishing") {
+    if (event.event_type === testEvent && Object.keys(event.data).length === 0) {
+      return { event_id: event.event_id, event_type: testEvent };
+    }
+    const { job_id: jobId, channel, revision } = event.data;
+    if (
+      Object.keys(event.data).sort().join(",") !== "channel,job_id,revision" ||
+      typeof jobId !== "string" || !idPattern.test(jobId) ||
+      typeof channel !== "string" || !publishChannels.has(channel) ||
+      !Number.isSafeInteger(revision) || revision < 1
+    ) return null;
+    return { event_id: event.event_id, event_type: event.event_type, job_id: jobId, channel, revision };
   }
   const message = renderMessage(event, origin);
   return message ? { event_id: event.event_id, message } : null;
