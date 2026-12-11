@@ -1,5 +1,5 @@
 import hmac
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -171,9 +171,16 @@ def refresh_session(
     )
     if user_session is None or user_session.revoked_at is not None:
         raise security.unauthorized()
+    absolute_expiry = user_session.created_at + timedelta(seconds=security.MAX_SESSION_SECONDS)
+    if absolute_expiry <= now:
+        user_session.revoked_at = now
+        session.commit()
+        raise security.unauthorized()
     user_session.refresh_version += 1
     user_session.last_seen_at = now
-    user_session.expires_at = now + timedelta(seconds=security.REFRESH_SECONDS)
+    user_session.expires_at = min(
+        now + timedelta(seconds=security.REFRESH_SECONDS), absolute_expiry
+    )
     if device_label:
         user_session.device_label = device_label[:120]
     if ip_address is not None:
@@ -392,3 +399,41 @@ def complete_password_reset(
         ip=ip_address,
     )
     session.commit()
+
+
+def purge_expired_auth_records(
+    session: Session,
+    *,
+    now: datetime | None = None,
+    retention_days: int = security.AUTH_RECORD_RETENTION_DAYS,
+) -> tuple[int, int]:
+    """Delete sessions and password-reset tokens expired/closed longer than retention_days."""
+    from sqlalchemy import delete, or_
+
+    cutoff = (now or security.utcnow()) - timedelta(days=retention_days)
+    deleted_sessions = len(
+        session.scalars(
+            delete(UserSession)
+            .where(
+                or_(
+                    UserSession.expires_at < cutoff,
+                    UserSession.revoked_at.is_not(None) & (UserSession.revoked_at < cutoff),
+                )
+            )
+            .returning(UserSession.id)
+        ).all()
+    )
+    deleted_tokens = len(
+        session.scalars(
+            delete(PasswordResetToken)
+            .where(
+                or_(
+                    PasswordResetToken.expires_at < cutoff,
+                    PasswordResetToken.used_at.is_not(None) & (PasswordResetToken.used_at < cutoff),
+                )
+            )
+            .returning(PasswordResetToken.id)
+        ).all()
+    )
+    session.commit()
+    return deleted_sessions, deleted_tokens

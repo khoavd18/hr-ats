@@ -36,10 +36,15 @@ def create_user(data: UserCreate, response: Response, session: DB, actor: Curren
 
 @router.patch("/{user_id}", response_model=UserResponse)
 def update_user(
-    user_id: UUID, data: UserPatch, response: Response, session: DB, actor: CurrentUser
+    user_id: UUID,
+    data: UserPatch,
+    request: Request,
+    response: Response,
+    session: DB,
+    actor: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
-    return users.update_user(session, actor, user_id, data)
+    return users.update_user(session, actor, user_id, data, ip_address=client_ip(request))
 
 
 @router.post("/{user_id}/reset-password", status_code=204)

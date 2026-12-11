@@ -578,4 +578,93 @@ def test_login_issuance_cannot_adopt_a_later_sessions_version(client, account, m
     assert sign_in(client).status_code == 200
     claims = security.decode_token(client.cookies["access_token"], "access", get_settings())
     assert claims["ver"] + 1 == account.auth_version
-    assert client.get("/api/v1/auth/me").status_code == 401
+    unauthorized_resp = client.get("/api/v1/auth/me")
+    assert unauthorized_resp.status_code == 401
+    assert unauthorized_resp.headers.get("cache-control") == "no-store"
+
+
+def test_refresh_respects_absolute_30_day_session_cap(client, account, db_session):
+    assert sign_in(client).status_code == 200
+    sid = security.UUID(
+        security.decode_token(client.cookies["refresh_token"], "refresh", get_settings())["sid"]
+    )
+    row = db_session.get_one(UserSession, sid)
+    # 2 days left before absolute 30-day cap -> sliding refresh must clamp, not push +7 days.
+    now = security.utcnow()
+    row.created_at = now - timedelta(days=28)
+    db_session.commit()
+    res = client.post("/api/v1/auth/refresh", headers=csrf_headers(client))
+    assert res.status_code == 200
+    db_session.refresh(row)
+    assert row.expires_at <= row.created_at + timedelta(seconds=security.MAX_SESSION_SECONDS)
+
+    # Once past the absolute 30-day cap, refresh revokes the session and rejects with 401.
+    row.created_at = now - timedelta(days=31)
+    db_session.commit()
+    expired = client.post("/api/v1/auth/refresh", headers=csrf_headers(client))
+    assert expired.status_code == 401
+    assert expired.headers.get("cache-control") == "no-store"
+    db_session.refresh(row)
+    assert row.revoked_at is not None
+
+
+def test_change_password_is_rate_limited_per_user(client, account):
+    assert sign_in(client).status_code == 200
+    headers = csrf_headers(client)
+    body = {"current_password": "wrong-synthetic", "new_password": "new-synthetic-password"}
+    for _ in range(10):
+        resp = client.post("/api/v1/auth/change-password", json=body, headers=headers)
+        assert resp.status_code == 400
+    limited = client.post("/api/v1/auth/change-password", json=body, headers=headers)
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "RATE_LIMITED"
+    assert limited.headers.get("cache-control") == "no-store"
+
+
+def test_purge_expired_auth_records_deletes_only_stale_rows(account, db_session):
+    from app.services import auth
+
+    now = security.utcnow()
+    old = now - timedelta(days=35)
+    recent = now - timedelta(days=5)
+    stale_session = UserSession(
+        user_id=account.id,
+        created_at=old - timedelta(days=7),
+        last_seen_at=old - timedelta(days=7),
+        expires_at=old,
+    )
+    recent_revoked = UserSession(
+        user_id=account.id,
+        created_at=recent,
+        last_seen_at=recent,
+        expires_at=now + timedelta(days=2),
+        revoked_at=recent,
+    )
+    active_session = UserSession(
+        user_id=account.id,
+        created_at=recent,
+        last_seen_at=now,
+        expires_at=now + timedelta(days=7),
+    )
+    stale_token = PasswordResetToken(
+        user_id=account.id,
+        token_hash="1" * 64,
+        created_at=old,
+        expires_at=old + timedelta(minutes=30),
+    )
+    recent_token = PasswordResetToken(
+        user_id=account.id,
+        token_hash="2" * 64,
+        created_at=recent,
+        expires_at=recent + timedelta(minutes=30),
+        used_at=recent,
+    )
+    db_session.add_all([stale_session, recent_revoked, active_session, stale_token, recent_token])
+    db_session.commit()
+
+    del_sessions, del_tokens = auth.purge_expired_auth_records(db_session, now=now)
+    assert (del_sessions, del_tokens) == (1, 1)
+    remaining_sids = set(db_session.scalars(select(UserSession.id)).all())
+    assert remaining_sids == {recent_revoked.id, active_session.id}
+    remaining_hashes = set(db_session.scalars(select(PasswordResetToken.token_hash)).all())
+    assert remaining_hashes == {"2" * 64}

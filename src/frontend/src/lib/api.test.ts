@@ -220,4 +220,55 @@ describe("API client", () => {
     await expect(api(path)).rejects.toBeInstanceOf(ApiError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("skips duplicate cross-tab refresh when csrf_token changes while awaiting Web Lock", async () => {
+    document.cookie = "csrf_token=csrf-before; path=/";
+    const requestLock = vi.fn(async (_name: string, callback: () => Promise<void>) => {
+      // Simulate another tab finishing /auth/refresh right before this tab enters the lock.
+      document.cookie = "csrf_token=csrf-rotated; path=/";
+      await callback();
+    });
+    vi.stubGlobal("navigator", { locks: { request: requestLock } });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "expired" } }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api("/jobs")).resolves.toEqual({ ok: true });
+    expect(requestLock).toHaveBeenCalledWith("hr-ats:auth-refresh", expect.any(Function));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith("/auth/refresh"))).toBe(
+      true,
+    );
+  });
+
+  it("maps INTERVIEW_ALREADY_COMPLETED to its Vietnamese message", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ error: { code: "INTERVIEW_ALREADY_COMPLETED", message: "raw" } }),
+            { status: 409, headers: { "content-type": "application/json" } },
+          ),
+        ),
+    );
+    await expect(api("/interviews/1", { method: "PATCH" })).rejects.toMatchObject({
+      status: 409,
+      code: "INTERVIEW_ALREADY_COMPLETED",
+      message: t("recruitment.alreadyCompleted"),
+    });
+  });
 });
