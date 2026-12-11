@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
@@ -10,6 +11,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_VAR_DIR = BACKEND_ROOT / "var"
 REPO_ROOT = BACKEND_ROOT.parents[1]
+MICROSOFT_TENANT_PATTERN = re.compile(
+    r"^(?:common|organizations|consumers|"
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|"
+    r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+    r"(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+)$",
+    re.ASCII,
+)
 
 
 class Settings(BaseSettings):
@@ -55,6 +63,7 @@ class Settings(BaseSettings):
     smtp_password: SecretStr = SecretStr("")
     smtp_from: str = "Tuyển dụng <tuyendung@example.com>"
     smtp_tls: bool = False
+    smtp_auth_mode: Literal["password", "google_oauth2", "microsoft_oauth2"] = "password"
     email_rate_limit_per_hour: int = Field(default=200, ge=1)
     login_rate_limit_per_minute: int = Field(default=30, ge=1, le=10000)
     upload_rate_limit_per_minute: int = Field(default=20, ge=1, le=10000)
@@ -62,7 +71,12 @@ class Settings(BaseSettings):
     imap_host: str = ""
     imap_user: str = ""
     imap_password: SecretStr = SecretStr("")
+    imap_auth_mode: Literal["password", "google_oauth2", "microsoft_oauth2"] = "password"
     imap_folder: str = "INBOX"
+    email_oauth_client_id: str = ""
+    email_oauth_client_secret: SecretStr = SecretStr("")
+    email_oauth_refresh_token: SecretStr = SecretStr("")
+    email_oauth_tenant_id: str = "common"
     n8n_overdue_enabled: bool = False
     n8n_overdue_webhook_url: str = Field(default="", repr=False)
     n8n_overdue_webhook_key: SecretStr = SecretStr("")
@@ -145,6 +159,16 @@ class Settings(BaseSettings):
             raise ValueError("INTEGRATION_WEBHOOK_ORIGIN must be an HTTPS origin or local dev HTTP")
         if len(self.integration_webhook_secret.get_secret_value().strip().encode()) < 32:
             raise ValueError("INTEGRATION_WEBHOOK_SECRET must be at least 32 UTF-8 bytes")
+        return self
+
+    @model_validator(mode="after")
+    def validate_email_oauth_tenant(self) -> Self:
+        if "microsoft_oauth2" in {self.smtp_auth_mode, self.imap_auth_mode}:
+            tenant = self.email_oauth_tenant_id.strip()
+            if not MICROSOFT_TENANT_PATTERN.fullmatch(tenant):
+                raise ValueError(
+                    "EMAIL_OAUTH_TENANT_ID must be common, organizations, consumers, UUID or domain"
+                )
         return self
 
     @field_validator("storage_local_dir")

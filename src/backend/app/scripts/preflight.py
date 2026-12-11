@@ -274,6 +274,53 @@ def _check_smtp(settings: Settings) -> CheckResult:
     return CheckResult("smtp", "ok", "SMTP_CONFIG_OK", "Cấu hình SMTP production hợp lệ.")
 
 
+def _check_email_oauth(settings: Settings) -> CheckResult:
+    smtp_oauth = settings.smtp_auth_mode != "password"
+    imap_oauth = settings.imap_enabled and settings.imap_auth_mode != "password"
+    if not smtp_oauth and not imap_oauth:
+        return CheckResult(
+            "email_oauth",
+            "ok",
+            "EMAIL_OAUTH_UNUSED",
+            "Email đang dùng chế độ xác thực mật khẩu mặc định.",
+        )
+    if (
+        _is_weak_secret(settings.email_oauth_client_id)
+        or _is_weak_secret(settings.email_oauth_client_secret.get_secret_value())
+        or _is_weak_secret(settings.email_oauth_refresh_token.get_secret_value())
+    ):
+        return CheckResult(
+            "email_oauth",
+            "fail",
+            "EMAIL_OAUTH_CREDENTIALS_MISSING",
+            "Thiếu hoặc còn giá trị mẫu THAY-BANG- cho thông tin OAuth2 email.",
+        )
+    if smtp_oauth and not settings.smtp_user.strip():
+        return CheckResult(
+            "email_oauth",
+            "fail",
+            "SMTP_OAUTH_USER_MISSING",
+            "Cần khai báo SMTP_USER khi bật chế độ SMTP OAuth2.",
+        )
+    if imap_oauth and not settings.imap_user.strip():
+        return CheckResult(
+            "email_oauth",
+            "fail",
+            "IMAP_OAUTH_USER_MISSING",
+            "Cần khai báo IMAP_USER khi bật chế độ IMAP OAuth2.",
+        )
+    if smtp_oauth and not settings.smtp_tls:
+        return CheckResult(
+            "email_oauth",
+            "fail" if settings.app_env == "prod" else "warn",
+            "SMTP_OAUTH_TLS_REQUIRED",
+            "Bắt buộc bật SMTP_TLS=true khi xác thực SMTP bằng OAuth2.",
+        )
+    return CheckResult(
+        "email_oauth", "ok", "EMAIL_OAUTH_CONFIG_OK", "Cấu hình OAuth2 email hợp lệ."
+    )
+
+
 def _expected_alembic_heads() -> set[str]:
     config = AlembicConfig(str(BACKEND_ROOT / "alembic.ini"))
     return set(ScriptDirectory.from_config(config).get_heads())
@@ -355,6 +402,7 @@ def run_preflight(settings: Settings, *, skip_live_deps: bool = False) -> list[C
         _check_ocr(settings),
         _check_storage(settings),
         _check_smtp(settings),
+        _check_email_oauth(settings),
     ]
     if not skip_live_deps:
         results.append(_check_database(settings))

@@ -20,6 +20,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
+from app.email.oauth2 import (
+    OAuth2TokenError,
+    build_xoauth2_string,
+    get_access_token,
+    oauth_configured,
+)
 from app.email.render import render_email
 from app.email.sources import (
     NOREPLY_SQL_PATTERN,
@@ -423,12 +429,43 @@ def _status(settings: Settings, error: str) -> None:
         pass
 
 
+def _imap_credentials_ready(settings: Settings) -> bool:
+    if settings.imap_auth_mode == "password":
+        return all(
+            (settings.imap_host, settings.imap_user, settings.imap_password.get_secret_value())
+        )
+    return bool(settings.imap_host) and oauth_configured(settings, settings.imap_user)
+
+
+def _authenticate_imap(mailbox: imaplib.IMAP4_SSL, settings: Settings) -> None:
+    if settings.imap_auth_mode == "password":
+        if mailbox.login(settings.imap_user, settings.imap_password.get_secret_value())[0] != "OK":
+            raise ValueError("IMAP login failed")
+        return
+    user = settings.imap_user.strip()
+    for force_refresh in (False, True):
+        try:
+            token = get_access_token(
+                settings.imap_auth_mode, user, settings, force_refresh=force_refresh
+            )
+            payload = build_xoauth2_string(user, token).encode("utf-8")
+        except OAuth2TokenError:
+            raise ValueError("IMAP XOAUTH2 login failed") from None
+
+        def _respond(_challenge: bytes, data: bytes = payload) -> bytes:
+            return data
+
+        if mailbox.authenticate("XOAUTH2", _respond)[0] == "OK":
+            return
+    raise ValueError("IMAP XOAUTH2 login failed")
+
+
 @celery_app.task(name="poll_inbox")
 def poll_inbox() -> None:
     settings = get_settings()
     if not settings.imap_enabled:
         return
-    if not all((settings.imap_host, settings.imap_user, settings.imap_password.get_secret_value())):
+    if not _imap_credentials_ready(settings):
         _status(settings, "IMAP_NOT_CONFIGURED")
         return
     error = ""
@@ -436,11 +473,7 @@ def poll_inbox() -> None:
         with imaplib.IMAP4_SSL(
             settings.imap_host, ssl_context=ssl.create_default_context(), timeout=15
         ) as mailbox:
-            if (
-                mailbox.login(settings.imap_user, settings.imap_password.get_secret_value())[0]
-                != "OK"
-            ):
-                raise ValueError("IMAP login failed")
+            _authenticate_imap(mailbox, settings)
             folder = '"' + settings.imap_folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
             if mailbox.select(folder)[0] != "OK":
                 raise ValueError("IMAP folder unavailable")
