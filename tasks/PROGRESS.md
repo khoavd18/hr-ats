@@ -51,9 +51,29 @@
 | T47 | done | 2026-12-11 | VERIFIED: bảng metadata `llm_usage_events` (migration `0019_llm_usage_events`), `capture_llm_usage` ở `parse_cv`/`score_cv`/`report_narrative` (đo attempt HTTP cuối, loại retry khỏi tổng kết lỗi/độ trễ), API admin `GET /settings/operations?days=1..90` (`authorize("operations.view")`, chi phí ước tính chỉ tính khi cấu hình đơn giá USD và bỏ `fake`/`ollama`) và tab Giám sát hệ thống trong `/settings`. Đã vá theo `tasks/reviews/review-a-t49.md` và merge PR #4 (`e275e35`). |
 | T48 | done | 2026-12-11 | VERIFIED: phiếu đánh giá phỏng vấn theo từng người (`interview_scorecards`, thang 1–5, khuyến nghị 5 mức, upsert nguyên tử trả `.returning(...)` trước commit, xoá tự do khi purge T29), mã lý do từ chối chuẩn hoá (`applications.rejected_reason_code` backfill từ `rejected_reason`, migration `0020_scorecards_rejections`), báo cáo nháp `GET /reports/rejections` và thẻ tải lười (ẩn form khi đang tải/lỗi, có cờ `dirty`). Đã merge PR #4 (`e275e35`). |
 | T49 | done | 2026-12-11 | VERIFIED: nhận diện kênh email tuyển dụng VN theo tên miền/subdomain trên `raw_sender` gốc (`inbound_emails.channel`, migration `0021_inbound_channel`), làm sạch NFC tiền tố forward/thẻ sàn khi khớp tiêu đề Job, chặn auto-receipt `cv_received` và lọc SQL `noreply` ở `recover_intake()`, báo cáo nháp toàn hộp thư `GET /reports/sources?from=&to=` (chỉ `admin`/`lead`) kèm thẻ tải lười `InboundSourcesCard`, và ẩn danh CV VN mở rộng (chống ReDoS possessive, chặn fail-closed `MST`/`BHXH`/`CMND`/`BHYT` 15 ký tự, xử lý icon/tiêu đề đảo/`Người tham chiếu` nhiều dòng). Đã merge PR #4 (`e275e35`). |
+| T50 | review | 2026-12-11 | VERIFIED (chờ push/PR/merge): Gmail / Microsoft 365 OAuth2 (`XOAUTH2`) cho SMTP và IMAP, mặc định giữ `password`. Tổng quát hoá Encrypt-then-MAC `seal_scoped_secret`/`open_scoped_secret` (cache Redis niêm phong domain `hr-ats:email-oauth`), endpoint ghim cứng không redirect, regex chặt cho `EMAIL_OAUTH_TENANT_ID`, retry refresh 1 lần và preflight `_check_email_oauth`. OAuth2/SMTP/IMAP live NOT TESTED. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## T50 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T50-email-oauth2`, tách từ `task/T42-cv-form-intake`, không migration, mặc định giữ `SMTP_AUTH_MODE=password` và `IMAP_AUTH_MODE=password`):
+  - Tổng quát hoá helper Encrypt-then-MAC (`seal_scoped_secret`/`open_scoped_secret`) trong
+    `app/core/security.py`, giữ nguyên tương thích byte và domain cũ cho `seal_reset_token`/
+    `open_reset_token`.
+  - Thêm `app/email/oauth2.py` (`google_oauth2` → `oauth2.googleapis.com`, `microsoft_oauth2` →
+    `login.microsoftonline.com/{tenant}/oauth2/v2.0/token` với `MICROSOFT_TENANT_PATTERN` chặn
+    path traversal/SSRF, `follow_redirects=False`, `trust_env=False`, cache access token niêm
+    phong trong Redis với TTL `30..3300s`, chặn ký tự điều khiển `\r`/`\n`/`\x00`/`\x01`, lỗi vệ
+    sinh `EMAIL_OAUTH_FAILED` không lộ secret/upstream body).
+  - Tích hợp `AUTH XOAUTH2` (huỷ challenge `334`, thử lại tối đa 1 lần với `force_refresh=True`)
+    vào `app/email/smtp.py` và `mailbox.authenticate("XOAUTH2", ...)` vào `app/email/inbound.py`
+    (không yêu cầu `IMAP_PASSWORD` khi bật OAuth2).
+  - Bổ sung `_check_email_oauth` trong `app/scripts/preflight.py`, mẫu biến trong `.env.prod.example`,
+    spec `docs/specs/13-email-oauth2-zalo.md`, `tasks/T50-email-oauth2.md` và câu hỏi #118.
+  - Kiểm thử: `ruff`, `mypy` (141 tệp), 28/28 unit test (`test_email_oauth2`, `test_preflight`,
+    `test_production_config`). NOT TESTED: kết nối OAuth2/SMTP/IMAP live với Gmail / Microsoft 365.
 
 ## T42 · 2026-12-11 · review
 

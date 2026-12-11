@@ -68,6 +68,7 @@ Trạng thái task trong `PROGRESS.md`: `todo` → `review` (agent làm xong) �
 | T47 | Giám sát vận hành và chi phí AI | T12, T30, T45 | Đợt B · Vận hành HR |
 | T48 | Phiếu chấm phỏng vấn (Scorecard) và mã lý do từ chối chuẩn | T19, T21, T26, T29 | Đợt B · Vận hành HR |
 | T49 | Nhận diện kênh email tuyển dụng VN và tăng cường ẩn danh CV | T11, T24, T26, T29 | Đợt C · Tối ưu VN |
+| T50 | Gmail / Microsoft 365 OAuth2 (`XOAUTH2`) cho SMTP & IMAP | T23, T24, T46 | Tích hợp email doanh nghiệp |
 
 **Mốc M1** là bản đầu tiên HR dùng được: tạo Job, kéo thả CV, xem xếp hạng có lý do, phản hồi AI, tìm trong kho CV, xuất Excel.
 
