@@ -55,6 +55,27 @@
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
 
+## E2E T46–T49 · 2026-12-11 · review
+
+- VERIFIED: bổ sung `src/frontend/e2e/t46-t49-upgrades.spec.ts` (2 ca end-to-end, không sửa mã
+  ứng dụng) và chạy bằng Chromium 1280×800 thật với `next start`, FastAPI eager, PostgreSQL 16
+  (DB tạm migration `0001..0021`, tự xoá sau khi chạy), Redis 7 và fake SMTP cục bộ: **2 passed
+  (39,8s)**.
+  - Ca 1 (**T46**): đăng nhập 2 phiên độc lập, thu hồi phiên kia trên `/account` (kiểm tra `401`
+    tức thì), admin đặt lại mật khẩu cho recruiter tại `/settings` (đá phiên cũ và đăng nhập bằng
+    mật khẩu mới), gửi `/forgot-password` chống dò email, xác nhận tự xoá fragment `#token=` khỏi
+    thanh địa chỉ với token sai, và hoàn tất trọn luồng quên → đọc token niêm phong `GETDEL` trong
+    Redis → đặt lại mật khẩu `#token=` → đăng nhập lại.
+  - Ca 2 (**T47–T49**): admin xem tab **Giám sát hệ thống**, đổi kỳ 7 ngày, không xuất hiện thuật
+    ngữ kỹ thuật (`LLM`, `prompt`, `JSON`, `embedding`, `Redis`), xác nhận `lead` không thấy tab;
+    upload 2 CV tổng hợp, lưu và kiểm tra giữ lại **Scorecard phỏng vấn** (`4/5` và ghi chú ở cả
+    thẻ đã lưu lẫn ô nhập sau reload); mở tải lười **Phân bố lý do từ chối** (`Thiếu kỹ năng`) và
+    **Nguồn email CV theo kênh** (`TopCV`, `LinkedIn`, không truyền `recruiter_id`/`job_id`/
+    `hiring_unit_id`); xác nhận `recruiter` không thấy thẻ nguồn email. Không tràn ngang 1280px,
+    `pageerror = []`.
+- NOT TESTED: chưa chạy lại toàn bộ 18 spec E2E cũ của repo trong lượt này; CI GitHub Actions
+  hiện không tự chạy Playwright.
+
 ## PR #4 · 2026-12-11 · done
 
 - VERIFIED: đã merge [PR #4](https://github.com/khoavd18/hr-ats/pull/4) (`task/review-hardening-a-t49`
