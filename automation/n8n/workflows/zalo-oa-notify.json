@@ -1,0 +1,82 @@
+{
+  "id": "HrAtsZaloOaNotifyV01",
+  "name": "HR ATS - Thông báo nội bộ qua Zalo OA",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hr-ats/pipeline",
+        "responseMode": "responseNode",
+        "options": { "rawBody": true }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [0, 0],
+      "id": "51a0c001-2c6e-4e28-92df-000000000001",
+      "name": "Webhook",
+      "webhookId": "51a0c001-2c6e-4e28-92df-000000000002"
+    },
+    {
+      "parameters": { "webhookPath": "/webhook/hr-ats/pipeline" },
+      "type": "CUSTOM.hrAtsNotification",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "id": "51a0c001-2c6e-4e28-92df-000000000003",
+      "name": "Verify HR ATS Event"
+    },
+    {
+      "parameters": {},
+      "type": "CUSTOM.hrAtsZaloOa",
+      "typeVersion": 1,
+      "position": [440, 0],
+      "id": "51a0c001-2c6e-4e28-92df-000000000004",
+      "name": "Send HR ATS Zalo OA Internal Alert"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { received: true, event_id: $('Verify HR ATS Event').first().json.event_id } }}",
+        "options": { "responseCode": 200 }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [660, 0],
+      "id": "51a0c001-2c6e-4e28-92df-000000000005",
+      "name": "Acknowledge"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"received\":false}",
+        "options": { "responseCode": 403 }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [440, 220],
+      "id": "51a0c001-2c6e-4e28-92df-000000000006",
+      "name": "Reject invalid event"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Verify HR ATS Event", "type": "main", "index": 0 }]]
+    },
+    "Verify HR ATS Event": {
+      "main": [
+        [{ "node": "Send HR ATS Zalo OA Internal Alert", "type": "main", "index": 0 }],
+        [{ "node": "Reject invalid event", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send HR ATS Zalo OA Internal Alert": {
+      "main": [[{ "node": "Acknowledge", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}
