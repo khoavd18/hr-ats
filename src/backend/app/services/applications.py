@@ -28,6 +28,7 @@ def eligible_candidate(session: Session, candidate_id: UUID, *, lock: bool = Fal
     if (
         candidate is None
         or candidate.deleted_at is not None
+        or candidate.purge_pending_at is not None
         or candidate.merged_into_id is not None
         or candidate.retention_until < today
     ):

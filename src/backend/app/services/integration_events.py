@@ -14,14 +14,18 @@ from app.models.integrations import WEBHOOK_PATH_PATTERN, IntegrationEvent, Webh
 
 WEBHOOK_PATH = re.compile(WEBHOOK_PATH_PATTERN, re.ASCII)
 SIGNATURE_WINDOW_SECONDS = 300
-IntegrationKind = Literal["cv-scored", "pipeline", "overdue", "daily-report", "calendar"]
+IntegrationKind = Literal[
+    "cv-scored", "pipeline", "overdue", "daily-report", "calendar", "job-publishing"
+]
 PATHS: dict[IntegrationKind, str] = {
     "cv-scored": "/webhook/hr-ats/cv-scored",
     "pipeline": "/webhook/hr-ats/pipeline",
     "overdue": "/webhook/hr-ats/overdue",
     "daily-report": "/webhook/hr-ats/daily-report",
     "calendar": "/webhook/hr-ats/calendar",
+    "job-publishing": "/webhook/hr-ats/job-publishing",
 }
+PUBLISH_CHANNELS = frozenset({"webhook", "linkedin", "facebook"})
 Payload = dict[str, int | str]
 EVENT_KINDS: dict[str, IntegrationKind] = {
     "cv.scored": "cv-scored",
@@ -32,6 +36,7 @@ EVENT_KINDS: dict[str, IntegrationKind] = {
     "report.daily_ready": "daily-report",
     "report.approved": "daily-report",
     "interview.calendar_changed": "calendar",
+    "job.publication_changed": "job-publishing",
 }
 
 
@@ -98,12 +103,19 @@ def validate_payload(event_type: str, payload: Payload) -> None:
             and is_reference(payload.get(reference))
             and is_count(payload.get("revision"), minimum=1)
         )
+    elif event_type == "job.publication_changed":
+        valid = (
+            set(payload) == {"job_id", "channel", "revision"}
+            and is_reference(payload.get("job_id"))
+            and payload.get("channel") in PUBLISH_CHANNELS
+            and is_count(payload.get("revision"), minimum=1)
+        )
     else:
         valid = False
     metadata = {
         key: value
         for key, value in payload.items()
-        if key not in {"application_id", "interview_id", "report_id"}
+        if key not in {"application_id", "interview_id", "report_id", "job_id"}
     }
     if not valid or redact(metadata) != metadata:
         raise ValueError("Invalid integration event metadata")

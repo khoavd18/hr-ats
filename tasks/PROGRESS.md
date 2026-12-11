@@ -43,17 +43,121 @@
 | T39 | done | 2026-11-25 | VERIFIED: W1 chấm hồ sơ, W2 stage/lịch, W5 việc quá hạn. 75 test backend đạt, 3 workflow import được và chạy trên n8n cô lập với Telegram giả, kiểm chữ ký sai, hết hạn và replay. Đã merge PR #3. |
 | T40 | done | 2026-11-25 | VERIFIED: W4 báo cáo Telegram, một snapshot tổng hợp mỗi ngày Việt Nam. Workflow thứ tư đã import và kiểm chữ ký, ACK, replay với Telegram giả. Đã merge PR #3. |
 | T41 | done | 2026-12-11 | VERIFIED: W3 Google Calendar một chiều, revision/ETag, callback có scope/quyền Job, đổi giờ/hủy/thử lại và xử lý freeze hồ sơ. 16 API lịch, 10 Node và toàn bộ 19 E2E đạt; đã merge PR #4 (`e275e35`, CI #48723428924 xanh). Google thật NOT TESTED; xem `docs/go-live-checklist.md`. |
-| T42 | todo | 2026-11-25 | Tuỳ chọn, cần pháp chế và duyệt riêng. |
-| T43 | todo | 2026-11-25 | Tuỳ chọn, cần duyệt riêng. |
+| T42 | review | 2026-12-11 | VERIFIED (chờ pháp chế & push/PR/merge): W6 nhận CV từ form ngoài, **tắt mặc định** (`INTEGRATION_CV_INTAKE_ENABLED=false`, trả `403`), migration `0024_cv_form_consent`, bắt buộc `consent_accepted`/`consent_at`/`consent_version`/`consent_note`, chống trùng HMAC `Idempotency-Key` + SHA-256, lan truyền consent qua `process_cv_file`, xoá sạch cột `intake_*` khi purge T29, template n8n W6 (`cv-form-intake.json` + custom node). Form live (Google Form/Tally) NOT TESTED. |
+| T43 | review | 2026-12-11 | VERIFIED (chờ push/PR/merge): W7 đăng tin tuyển dụng thủ công (tắt mặc định), bảng `job_publications` (`0023_job_publications`), scope `jobs:publish`, outbox `job.publication_changed` không PII, receipt kiểm tra `delivery_id`/`revision`/URL HTTPS công khai, n8n W7 (`job-publishing.json` + custom node) và thẻ tải lười `JobPublicationsCard` có `ConfirmDialog` cho `admin`/`lead`. Kênh ngoài live NOT TESTED. |
 | T44 | done | 2026-12-11 | VERIFIED: hàng đợi lỗi CV, xem/sửa văn bản, xác nhận đúng target, worker kiểm lại quyền/danh tính/PII và marker xóa. 17 API CV review, 182 Vitest và toàn bộ 19 E2E đạt với dữ liệu giả. Đã merge PR #4 (`e275e35`, CI #48723428924 xanh). |
 | T45 | done | 2026-12-11 | VERIFIED: quản lý xem/sửa/duyệt báo cáo trước email/Telegram, phục hồi queued, migration 0017, giữ KPI draft. Đã merge PR #4 (`e275e35`, CI #48723428924 xanh: backend 2759 pass/0 skip, frontend 213 pass, n8n 18 pass). |
 | T46 | done | 2026-12-11 | VERIFIED: tài khoản đa thiết bị (`user_sessions`, tối đa 10 phiên), xoay/chống phát lại refresh token, quên/đặt lại mật khẩu qua email (niêm phong Encrypt-then-MAC tạm trong Redis + `GETDEL`, link fragment `#token=`, cooldown 60s/tài khoản, trần giờ SMTP, chống dò email), admin đặt lại mật khẩu có audit và trang `/account`, `/forgot-password`, `/reset-password`. Migration `0018_sessions_password_reset`; đã vá theo `tasks/reviews/review-a-t49.md` và merge PR #4 (`e275e35`). |
 | T47 | done | 2026-12-11 | VERIFIED: bảng metadata `llm_usage_events` (migration `0019_llm_usage_events`), `capture_llm_usage` ở `parse_cv`/`score_cv`/`report_narrative` (đo attempt HTTP cuối, loại retry khỏi tổng kết lỗi/độ trễ), API admin `GET /settings/operations?days=1..90` (`authorize("operations.view")`, chi phí ước tính chỉ tính khi cấu hình đơn giá USD và bỏ `fake`/`ollama`) và tab Giám sát hệ thống trong `/settings`. Đã vá theo `tasks/reviews/review-a-t49.md` và merge PR #4 (`e275e35`). |
 | T48 | done | 2026-12-11 | VERIFIED: phiếu đánh giá phỏng vấn theo từng người (`interview_scorecards`, thang 1–5, khuyến nghị 5 mức, upsert nguyên tử trả `.returning(...)` trước commit, xoá tự do khi purge T29), mã lý do từ chối chuẩn hoá (`applications.rejected_reason_code` backfill từ `rejected_reason`, migration `0020_scorecards_rejections`), báo cáo nháp `GET /reports/rejections` và thẻ tải lười (ẩn form khi đang tải/lỗi, có cờ `dirty`). Đã merge PR #4 (`e275e35`). |
 | T49 | done | 2026-12-11 | VERIFIED: nhận diện kênh email tuyển dụng VN theo tên miền/subdomain trên `raw_sender` gốc (`inbound_emails.channel`, migration `0021_inbound_channel`), làm sạch NFC tiền tố forward/thẻ sàn khi khớp tiêu đề Job, chặn auto-receipt `cv_received` và lọc SQL `noreply` ở `recover_intake()`, báo cáo nháp toàn hộp thư `GET /reports/sources?from=&to=` (chỉ `admin`/`lead`) kèm thẻ tải lười `InboundSourcesCard`, và ẩn danh CV VN mở rộng (chống ReDoS possessive, chặn fail-closed `MST`/`BHXH`/`CMND`/`BHYT` 15 ký tự, xử lý icon/tiêu đề đảo/`Người tham chiếu` nhiều dòng). Đã merge PR #4 (`e275e35`). |
+| T50 | review | 2026-12-11 | VERIFIED (chờ push/PR/merge): Gmail / Microsoft 365 OAuth2 (`XOAUTH2`) cho SMTP và IMAP, mặc định giữ `password`. Tổng quát hoá Encrypt-then-MAC `seal_scoped_secret`/`open_scoped_secret` (cache Redis niêm phong domain `hr-ats:email-oauth`), endpoint ghim cứng không redirect, regex chặt cho `EMAIL_OAUTH_TENANT_ID`, retry refresh 1 lần và preflight `_check_email_oauth`. OAuth2/SMTP/IMAP live NOT TESTED. |
+| T51 | review | 2026-12-11 | VERIFIED (chờ pháp chế & push/PR/merge): Zalo OA nội bộ HR qua n8n (`zalo-oa-notify.json` + custom node dùng lại sự kiện HMAC không PII) và Zalo ZNS gửi ứng viên **tắt mặc định** (`ZALO_ZNS_ENABLED=false`), migration `0025_zalo_zns_messages`, bắt buộc `candidate.consent_at`, allowlist `param_keys`, luôn tạo nháp + xem trước + `ConfirmDialog` trước khi gửi, worker queue `email` chỉ nhận IDs có trần giờ, niêm phong token xoay vòng trong Redis, xoá sạch PII khi purge T29. API Zalo live NOT TESTED. |
 
 ## Nhật ký
 <!-- Agent thêm mục mới ở đầu: ## Txx · YYYY-MM-DD · done|blocked, rồi tóm tắt -->
+
+## Review & Hardening · T42/T43/T50/T51 · 2026-12-11 · review
+
+- VERIFIED (commit hardening trên `task/T51-zalo-oa-zns`, báo cáo chi tiết tại `tasks/reviews/review-t42-t43-t50-t51.md`):
+  - **1/1 `BLOCKER` đã đóng:** chặn tự gộp danh tính cho `CandidateSource.form` trong `app/services/dedupe.py` (đẩy về hàng đợi `CV_IDENTITY_REVIEW_REQUIRED` thay vì ghi đè hồ sơ và giả mạo `consent_at`).
+  - **11/11 `MAJOR` đã đóng:** xoá `ZaloMessage.tracking_id=None` trong `purge_candidate()`; tách worker `send_zalo_message` sang 2 pha (`sending` lease 5 phút → HTTP ngoài DB/lock → finalize có kiểm `deleted_at IS NULL`, thống nhất thứ tự khoá `Application → Candidate → ZaloMessage`, so khớp `scheduled_for` UTC); thêm partial index `ix_zalo_messages_rate_window` và constraint `ck_zalo_messages_confirmed` trong `0025_zalo_zns_messages`; SHA-dedupe khác nguồn/Job trong `form_intake.py` trả `409 DUPLICATE_CV` và ghi chính xác `consent_persisted` trong audit; gắn `key` cho `CandidateProfile`/`ZaloCompose` và dùng trực tiếp SĐT đã lưu trên hồ sơ; chuyển cả 3 node n8n sang `this.helpers.httpRequest` (`disableFollowRedirect: true`, `timeout: 10000`, kiểm `atsint_` trong `execute()`); chặn SMTP `XOAUTH2` không TLS (`Settings` ở `prod`, `SMTPAuthenticationError 530` ngoài loopback); sửa callback IMAP `XOAUTH2` trả `b""` cho continuation challenge thứ 2 và bắt `imaplib.IMAP4.error` để chạy retry `force_refresh=True`; giới hạn byte streaming `64 KiB` (`256 KiB` snapshot W7) + `Accept-Encoding: identity` + deadline / `AbortSignal.timeout(10_000)` (+ bắt `httpx.StreamError`); đảo ưu tiên `credential.consentVersion`/`credential.sourceForm` trong `HrAtsCvIntake.node.js`; chặn URL parser differential / IPv4 bát phân-thập lục phân-rút gọn / `sub.localhost` / `\` / port `0` trong `publications.py` và `HrAtsJobPublishing.node.js`.
+  - **Hardening bổ sung:** ràng buộc `to_phone` Zalo ZNS khớp `candidate.phone` (`422 PHONE_MISMATCH`); regex ASCII cho `consent_version`/`source_form`; từ chối multipart field và header `Idempotency-Key` trùng; chặn trộn `google_oauth2`/`microsoft_oauth2`; thêm `_check_zalo_zns` vào `preflight.py`; retry 1 lần `force_refresh=True` khi Zalo trả lỗi token `-124`; framing `v2:` kèm độ dài AAD trong `seal_scoped_secret`/`open_scoped_secret` (giữ tương thích `v1:` cho `pwreset`); thêm `purge_pending_at` vào `eligible_candidate()` và huỷ `ZaloMessage` đang `queued` trong `freeze_candidate()`; hoàn thiện `gcTime: 0`, polling 3s khi `queued`/`sending`, gợi ý lỗi, nhãn nút tách biệt và `aria-expanded` trên UI.
+  - **Kiểm thử sau vá:** `ruff format`/`check . ../ai` (296 tệp), `mypy app` (148 tệp), `test_database` + `test_email_oauth2` + `test_zalo_zns` (27/27 pass), `test_job_publications` + `test_cv_form_intake` + `test_preflight` + `test_production_config` + `test_privacy` + `test_cv_pipeline` + `test_cv_review` (pass toàn bộ), `test_permission_matrix` (109/109 pass), `node --test` (30/30 pass), frontend `eslint --max-warnings=0`, `prettier --check .`, `typecheck`, Vitest (26/26 pass) và `next build` (17/17 trang).
+  - **NOT TESTED:** `pip-audit`, `npm audit`, toàn bộ suite CI đầy đủ trên Linux và kết nối live tới các nhà cung cấp bên ngoài.
+
+## T51 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T51-zalo-oa-zns`, tách từ `task/T50-email-oauth2`, **tắt mặc định** `ZALO_ZNS_ENABLED=false` — **không bật trên production trước khi pháp chế duyệt** theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP và mẫu ZNS được Zalo phê duyệt):
+  - Zalo OA nội bộ HR (n8n): thêm `HrAtsZaloOa.credentials.js`, `HrAtsZaloOa.node.js` (endpoint
+    ghim cứng `https://openapi.zalo.me/v3.0/oa/message/cs`, `redirect: "error"`, ẩn `access_token`
+    khi lỗi), `automation/n8n/workflows/zalo-oa-notify.json` (`active: false`, không lưu execution
+    payload) và `automation/n8n/tests/zalo-oa.test.cjs` (đưa vào `.github/workflows/ci.yml`).
+  - Zalo ZNS ứng viên: migration `0025_zalo_zns_messages` (`zalo_templates`, `zalo_messages`),
+    `app/zalo/client.py` (chuẩn hoá SĐT VN `84xxxxxxxxx`, OAuth v4 & ZNS endpoint ghim cứng không
+    redirect, niêm phong access + refresh token xoay vòng trong Redis dưới domain
+    `hr-ats:zalo-oauth`, xem câu hỏi #119), `app/schemas/zalo.py`, `app/services/zalo.py`,
+    `app/workers/zalo.py` (queue `email`, chỉ nhận `message_id`/`tracking_id`/`scheduled_for`,
+    khoá `pg_advisory_xact_lock(230051)` kiểm tra trần giờ `ZALO_ZNS_RATE_LIMIT_PER_HOUR`, kiểm
+    tra lại `confirmed_by` và `candidate.consent_at`), `app/api/zalo.py` (7 endpoints gắn trong
+    `app/main.py` với `Cache-Control: no-store`).
+  - Xoá sạch `to_phone`, `template_data`, `external_message_id`, `error_code`, `scheduled_for`,
+    đặt `status="cancelled"` và `deleted_at=now` trong `purge_candidate()` (T29).
+  - Frontend tiếng Việt: `ZaloCompose` tải lười trong `CandidateProfile` (xem trước tham số +
+    `ConfirmDialog` bắt buộc), tab **Mẫu Zalo** (`ZaloTemplatesSettings`) trong `/settings`, ánh
+    xạ mã lỗi trong `api.ts`/`vi.ts` và test `zalo-compose.test.tsx`.
+  - Spec & checklist: `docs/specs/13-email-oauth2-zalo.md`, `docs/go-live-checklist.md` (head
+    `0025_zalo_zns_messages`), `tasks/T51-zalo-oa-zns.md`, `tasks/README.md`.
+  - Kiểm thử tổng hợp đợt T43/T42/T50/T51: `ruff format`/`ruff check . ../ai` (296 tệp), `mypy app`
+    (148 tệp), 65/65 pytest (`test_database` `0001..0025`, `test_job_publications`,
+    `test_cv_form_intake`, `test_email_oauth2`, `test_zalo_zns`, `test_celery_app`,
+    `test_production_config`, `test_preflight`, `test_test_safety`), 109/109 `test_permission_matrix`
+    (`job-pub`, `service-pub`, `service-cv`, `zalo-`, `inventory`), hồi quy 126/126 email/privacy
+    và 52/52 `test_auth` + `test_cv_files`, 30/30 `node --test` (đủ 5 bộ n8n); frontend
+    `eslint . --max-warnings=0`, `prettier --check .`, `typecheck`, 55/55 Vitest (11 tệp gồm
+    `i18n-usage`) và `next build` (17/17 trang).
+  - NOT TESTED: gọi API Zalo OA v3, Zalo OAuth v4 và Zalo ZNS live.
+
+## T50 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T50-email-oauth2`, tách từ `task/T42-cv-form-intake`, không migration, mặc định giữ `SMTP_AUTH_MODE=password` và `IMAP_AUTH_MODE=password`):
+  - Tổng quát hoá helper Encrypt-then-MAC (`seal_scoped_secret`/`open_scoped_secret`) trong
+    `app/core/security.py`, giữ nguyên tương thích byte và domain cũ cho `seal_reset_token`/
+    `open_reset_token`.
+  - Thêm `app/email/oauth2.py` (`google_oauth2` → `oauth2.googleapis.com`, `microsoft_oauth2` →
+    `login.microsoftonline.com/{tenant}/oauth2/v2.0/token` với `MICROSOFT_TENANT_PATTERN` chặn
+    path traversal/SSRF, `follow_redirects=False`, `trust_env=False`, cache access token niêm
+    phong trong Redis với TTL `30..3300s`, chặn ký tự điều khiển `\r`/`\n`/`\x00`/`\x01`, lỗi vệ
+    sinh `EMAIL_OAUTH_FAILED` không lộ secret/upstream body).
+  - Tích hợp `AUTH XOAUTH2` (huỷ challenge `334`, thử lại tối đa 1 lần với `force_refresh=True`)
+    vào `app/email/smtp.py` và `mailbox.authenticate("XOAUTH2", ...)` vào `app/email/inbound.py`
+    (không yêu cầu `IMAP_PASSWORD` khi bật OAuth2).
+  - Bổ sung `_check_email_oauth` trong `app/scripts/preflight.py`, mẫu biến trong `.env.prod.example`,
+    spec `docs/specs/13-email-oauth2-zalo.md`, `tasks/T50-email-oauth2.md` và câu hỏi #118.
+  - Kiểm thử: `ruff`, `mypy` (141 tệp), 28/28 unit test (`test_email_oauth2`, `test_preflight`,
+    `test_production_config`). NOT TESTED: kết nối OAuth2/SMTP/IMAP live với Gmail / Microsoft 365.
+
+## T42 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T42-cv-form-intake`, tách từ `task/T43-job-publishing`, **tắt mặc định** `INTEGRATION_CV_INTAKE_ENABLED=false` — **không bật trên production trước khi pháp chế duyệt** theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP):
+  - Migration `0024_cv_form_consent` thêm 5 cột nullable `intake_consent_at`,
+    `intake_consent_version`, `intake_consent_note`, `intake_source_form`, `intake_idempotency_hash`
+    (partial unique index) trên `cv_files`.
+  - Tham số hoá `app/api/upload_parser.py`, thêm `app/services/form_intake.py`, mở endpoint
+    `POST /api/v1/integrations/cv-files` sau cờ `INTEGRATION_CV_INTAKE_ENABLED` (cả ở
+    `require_scope` lẫn trong service layer; khi tắt vẫn trả `403` và ghi audit từ chối). Audit
+    `integration.cv_uploaded` chỉ ghi metadata (`has_job`, `consent_version`, `deduplicated`).
+  - Trong `app/workers/tasks.py`, lan truyền `consent_at`/`consent_note` sang `Candidate` chỉ khi
+    đã qua `erased_before()` và `save_candidate()` (câu hỏi #117). Xoá sạch 5 cột `intake_*` trong
+    `purge_candidate()` và `erase_unlinked_file()`.
+  - Thêm `HrAtsCvIntake.credentials.js`, `HrAtsCvIntake.node.js`, template
+    `automation/n8n/workflows/cv-form-intake.json` (`active: false`, không lưu execution data) và
+    `automation/n8n/tests/cv-form-intake.test.cjs` (đưa vào `.github/workflows/ci.yml`).
+  - Cập nhật `.env.prod.example`, `docs/specs/12-job-publishing-form-intake.md`, `tasks/T42-cv-form.md`.
+  - Kiểm thử: `ruff`, `mypy` (140 tệp), `test_database`, `test_cv_form_intake`,
+    `test_integration_tokens`, 10 ca `test_permission_matrix` (`service-cv`/`inventory`), 4/4 test
+    `node --test`. NOT TESTED: gửi form live từ Google Form / Tally / n8n Form.
+
+## T43 · 2026-12-11 · review
+
+- VERIFIED (nhánh `task/T43-job-publishing`, tách từ `main` `1f3e594`, tắt mặc định):
+  - Migration `0023_job_publications` thêm bảng `job_publications` và mở rộng constraint
+    `ck_integration_token_scopes` thêm phạm vi `jobs:publish` (6 scopes).
+  - Thêm `app/schemas/publications.py`, `app/services/publications.py`, quyền `jobs.publish`
+    (`admin`/`lead` only), 3 route dưới `/api/v1/jobs/{job_id}/publications*` và 2 route service
+    dưới `/api/v1/integrations/publications/{job_id}/{channel}*`. Không tự đăng khi tạo/sửa Job;
+    snapshot loại bỏ khoảng lương, owner và liên hệ `HiringUnit` (xem câu hỏi #116).
+  - Cập nhật `HrAtsNotification.node.js`, thêm `HrAtsJobPublishing.credentials.js`,
+    `HrAtsJobPublishing.node.js`, template `automation/n8n/workflows/job-publishing.json`
+    (`active: false`, không lưu execution payload) và `automation/n8n/tests/job-publishing.test.cjs`
+    (đưa vào `.github/workflows/ci.yml`).
+  - Thêm `JobPublicationsCard` tải lười có hộp thoại xác nhận trong tab thông tin Job, thêm nhãn
+    `integrations.kind.job-publishing` và ánh xạ mã lỗi `INTEGRATION_DISABLED`/`JOB_NOT_OPEN`/
+    `NOT_PUBLISHED`.
+  - Spec: `docs/specs/12-job-publishing-form-intake.md`, `tasks/T43-job-publishing.md`.
+  - Kiểm thử: `ruff`, `mypy` (139 tệp), 14 test backend (`test_database`, `test_job_publications`,
+    `test_report_approvals`), 37 ca `test_permission_matrix` (`job-pub`/`service-pub`/`inventory`),
+    23/23 test `node --test`. NOT TESTED: gọi live tới webhook đối tác / LinkedIn / Facebook API.
 
 ## Minor Hardening & CI · 2026-12-11 · review
 

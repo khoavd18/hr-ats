@@ -27,6 +27,7 @@ from app.models import (
     IntegrationEvent,
     Interview,
     JobMember,
+    JobPublication,
     Offer,
     Placement,
     ReportDelivery,
@@ -36,12 +37,15 @@ from app.models import (
     User,
     UserSession,
     WebhookEndpoint,
+    ZaloMessage,
+    ZaloTemplate,
 )
-from app.models.enums import ApplicationStage, ProcessingStatus
+from app.models.enums import ApplicationStage, JobStatus, ProcessingStatus
 from app.models.users import UserRole
 from app.services.integration_tokens import SERVICE_SCOPES, issue_token
 from app.storage import LocalStorage
 from app.workers import email, reports, tasks
+from app.workers import zalo as zalo_worker
 from app.workers.integration_webhooks import deliver_integration_webhooks
 from tests.api.test_pipeline import seed_records
 from tests.auth_helpers import csrf_headers
@@ -270,6 +274,28 @@ CASES = [
             "google_event_id": "$google_event_id",
         },
     ),
+    Case("job-publications-list", "GET", "/jobs/{job_id}/publications", "manager"),
+    Case("job-publish", "POST", "/jobs/{job_id}/publications/{channel}/publish", "manager"),
+    Case("job-unpublish", "POST", "/jobs/{job_id}/publications/{channel}/unpublish", "manager"),
+    Case(
+        "service-pub-snapshot",
+        "GET",
+        "/integrations/publications/{job_id}/{channel}",
+        "service",
+    ),
+    Case(
+        "service-pub-receipt",
+        "POST",
+        "/integrations/publications/{job_id}/{channel}/receipt",
+        "service",
+        {
+            "delivery_id": "$pub_delivery_id",
+            "revision": 1,
+            "status": "published",
+            "external_id": "ext-matrix-1",
+            "external_url": "https://boards.example.invalid/jobs/1",
+        },
+    ),
     Case("email-list", "GET", "/email-messages", params={"application_id": "$application_id"}),
     Case(
         "email-choices",
@@ -297,6 +323,41 @@ CASES = [
     ),
     Case("email-send", "POST", "/email-messages/{message_id}/send", status=202),
     Case("email-cancel", "POST", "/email-messages/{message_id}/cancel"),
+    Case("zalo-templates-list", "GET", "/zalo/templates", "all"),
+    Case(
+        "zalo-template-create",
+        "POST",
+        "/zalo/templates",
+        "manager",
+        body={
+            "template_id": "TPL_MATRIX_NEW",
+            "name": "Mẫu Zalo giả mới",
+            "purpose": "interview_invite",
+            "param_keys": ["candidate_name"],
+        },
+        status=201,
+    ),
+    Case(
+        "zalo-template-edit",
+        "PATCH",
+        "/zalo/templates/{zalo_template_id}",
+        "manager",
+        body={"name": "Mẫu Zalo sửa giả"},
+    ),
+    Case("zalo-messages-list", "GET", "/applications/{application_id}/zalo-messages"),
+    Case(
+        "zalo-message-create",
+        "POST",
+        "/applications/{application_id}/zalo-messages",
+        body={
+            "template_id": "$zalo_template_id",
+            "to_phone": "0900000123",
+            "template_data": {"candidate_name": "Ứng viên giả"},
+        },
+        status=201,
+    ),
+    Case("zalo-message-send", "POST", "/zalo/messages/{zalo_message_id}/send", status=202),
+    Case("zalo-message-cancel", "POST", "/zalo/messages/{zalo_message_id}/cancel"),
     Case("users-list", "GET", "/users", "admin"),
     Case(
         "user-create",
@@ -478,6 +539,19 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         db_session.add(
             WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/daily-report", enabled=True)
         )
+    if case.name.startswith(("job-pub", "job-unpub", "service-pub-")):
+        settings.integration_webhooks_enabled = True
+        monkeypatch.setattr(get_settings(), "integration_webhooks_enabled", True)
+        records.job.status = JobStatus.open
+        db_session.add(
+            WebhookEndpoint(id=uuid4(), path="/webhook/hr-ats/job-publishing", enabled=True)
+        )
+        monkeypatch.setattr(deliver_integration_webhooks, "delay", Mock())
+    if case.name == "zalo-message-send":
+        settings.zalo_zns_enabled = True
+        monkeypatch.setattr(get_settings(), "zalo_zns_enabled", True)
+    if case.name.startswith("zalo-message-"):
+        records.candidate.consent_at = datetime.now(UTC) - timedelta(minutes=5)
     app.dependency_overrides[get_settings] = lambda: settings
     cv_file = CvFile(
         candidate_id=records.candidate.id,
@@ -519,13 +593,52 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         actor_id=account.id,
         occurred_at=datetime.now(UTC),
     )
-    db_session.add_all([cv_file, template, interview, offer, task, request, event])
+    zalo_template = ZaloTemplate(
+        template_id="TPL_MATRIX_1",
+        name="Mẫu Zalo giả",
+        purpose="interview_invite",
+        param_keys=["candidate_name"],
+        is_active=True,
+    )
+    db_session.add_all([cv_file, template, zalo_template, interview, offer, task, request, event])
     db_session.flush()
+    zalo_message = ZaloMessage(
+        application_id=records.application.id,
+        template_id=zalo_template.id,
+        to_phone="84900000123",
+        template_data={"candidate_name": "Ứng viên giả"},
+        status="draft",
+        created_by=records.other.id,
+    )
+    db_session.add(zalo_message)
     calendar_delivery_id = None
     if case.name.startswith(("calendar-", "service-calendar")):
         from app.services.calendar_sync import queue_calendar
 
         calendar_delivery_id = queue_calendar(db_session, interview)
+    pub_delivery_id = None
+    if case.name in {"job-unpublish", "service-pub-snapshot", "service-pub-receipt"}:
+        from app.services.integration_events import queue_notification
+
+        db_session.add(
+            JobPublication(
+                id=uuid4(),
+                job_id=records.job.id,
+                channel="webhook",
+                status="published" if case.name == "job-unpublish" else "pending",
+                action="publish",
+                revision=1,
+                synced_revision=1 if case.name == "job-unpublish" else 0,
+            )
+        )
+        db_session.flush()
+        pub_delivery_id = queue_notification(
+            db_session,
+            "job.publication_changed",
+            uuid4(),
+            {"job_id": str(records.job.id), "channel": "webhook", "revision": 1},
+            datetime.now(UTC),
+        )
     message = EmailMessage(
         application_id=records.application.id,
         template_id=template.id,
@@ -597,6 +710,7 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         tasks.score_application,
         tasks.rescore_job,
         email.send_email_message,
+        zalo_worker.send_zalo_message,
         reports.generate_report_draft,
     ):
         monkeypatch.setattr(task_object, "apply_async", published)
@@ -659,6 +773,10 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         "report_recipient_id": str(report_recipient_id),
         "report_delivery_id": str(report_delivery_id),
         "report_event_id": str(report_event_id),
+        "channel": "webhook",
+        "pub_delivery_id": str(pub_delivery_id),
+        "zalo_template_id": str(zalo_template.id),
+        "zalo_message_id": str(zalo_message.id),
     }
     return ids, records, published, service_auth
 
@@ -691,6 +809,9 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
         ReportDraft,
         ReportDelivery,
         IntegrationEvent,
+        JobPublication,
+        ZaloTemplate,
+        ZaloMessage,
     )
     before = [db_session.scalar(select(func.count()).select_from(model)) for model in models]
     old_name, old_title, old_owner = (
@@ -775,7 +896,10 @@ def test_permission_inventory_covers_every_business_endpoint(app):
     covered = {
         (
             case.method,
-            case.path.replace("{free_id}", "{candidate_id}").replace("{other_id}", "{user_id}"),
+            case.path.replace("{free_id}", "{candidate_id}")
+            .replace("{other_id}", "{user_id}")
+            .replace("{zalo_template_id}", "{template_id}")
+            .replace("{zalo_message_id}", "{message_id}"),
         )
         for case in CASES
     }

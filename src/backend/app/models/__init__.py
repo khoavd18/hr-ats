@@ -6,6 +6,7 @@ from app.models.email import EmailMessage, EmailTemplate, InboundEmail
 from app.models.integrations import (
     IntegrationEvent,
     IntegrationToken,
+    JobPublication,
     OverdueWebhookEvent,
     WebhookEndpoint,
 )
@@ -16,6 +17,7 @@ from app.models.recruitment import Interview, InterviewScorecard, Offer, Placeme
 from app.models.report_approvals import ReportDelivery, ReportDraft
 from app.models.tasks import Task
 from app.models.users import PasswordResetToken, User, UserRole, UserSession
+from app.models.zalo import ZaloMessage, ZaloTemplate
 
 __all__ = [
     "Activity",
@@ -37,6 +39,7 @@ __all__ = [
     "InterviewScorecard",
     "Job",
     "JobMember",
+    "JobPublication",
     "LlmUsageEvent",
     "Offer",
     "OverdueWebhookEvent",
@@ -50,4 +53,6 @@ __all__ = [
     "UserRole",
     "UserSession",
     "WebhookEndpoint",
+    "ZaloMessage",
+    "ZaloTemplate",
 ]

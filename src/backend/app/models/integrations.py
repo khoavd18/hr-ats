@@ -23,9 +23,9 @@ class IntegrationToken(Base):
     __tablename__ = "integration_tokens"
     __table_args__ = (
         CheckConstraint(
-            "cardinality(scopes) BETWEEN 1 AND 5 AND "
+            "cardinality(scopes) BETWEEN 1 AND 6 AND "
             "scopes <@ ARRAY['tasks:create', 'reports:summary', 'cv:upload', "
-            "'calendar:sync', 'reports:deliver']"
+            "'calendar:sync', 'reports:deliver', 'jobs:publish']"
             "::varchar[] "
             "AND array_position(scopes, NULL::varchar) IS NULL",
             name="ck_integration_token_scopes",
@@ -105,3 +105,43 @@ class OverdueWebhookEvent(Base):
     attempts: Mapped[int] = mapped_column(server_default=text("0"))
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JobPublication(Base):
+    __tablename__ = "job_publications"
+    __table_args__ = (
+        UniqueConstraint("job_id", "channel", name="uq_job_publications_job_channel"),
+        CheckConstraint(
+            "channel IN ('webhook', 'linkedin', 'facebook')",
+            name="ck_job_publications_channel",
+        ),
+        CheckConstraint(
+            "status IN ('not_published', 'pending', 'published', 'unpublished', 'failed')",
+            name="ck_job_publications_status",
+        ),
+        CheckConstraint(
+            "action IN ('publish', 'unpublish')",
+            name="ck_job_publications_action",
+        ),
+        CheckConstraint(
+            "revision >= 0 AND synced_revision >= 0 AND synced_revision <= revision",
+            name="ck_job_publications_revision",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    channel: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(20), server_default=text("'not_published'"))
+    action: Mapped[str] = mapped_column(String(16), server_default=text("'publish'"))
+    revision: Mapped[int] = mapped_column(server_default=text("0"))
+    synced_revision: Mapped[int] = mapped_column(server_default=text("0"))
+    external_id: Mapped[str | None] = mapped_column(String(200))
+    external_url: Mapped[str | None] = mapped_column(String(500))
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )

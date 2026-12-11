@@ -18,7 +18,7 @@ class IdentityConflict(AppError):
     def __init__(self, *, unverified: bool = False) -> None:
         super().__init__(
             "CV_IDENTITY_REVIEW_REQUIRED" if unverified else "CV_IDENTITY_CONFLICT",
-            "CV nhận qua email khớp hồ sơ đã có. HR cần kiểm tra trước khi cập nhật."
+            "CV nhận từ nguồn ngoài khớp hồ sơ đã có. HR cần kiểm tra trước khi cập nhật."
             if unverified
             else "Email và số điện thoại khớp nhiều ứng viên. Cần kiểm tra thủ công.",
             409,
@@ -71,7 +71,11 @@ def save_candidate(
         raise IdentityConflict(unverified=True)
     # Contacts inside an unsolicited attachment are claims, not proof of ownership.
     # Retain the intake file for HR review; do not mutate or attach an existing identity.
-    if candidate is not None and source == CandidateSource.email and verified_candidate_id is None:
+    if (
+        candidate is not None
+        and source in {CandidateSource.email, CandidateSource.form}
+        and verified_candidate_id is None
+    ):
         raise IdentityConflict(unverified=True)
     if candidate is None:
         candidate = Candidate(full_name=parsed.full_name or "Chưa xác định", source=source)

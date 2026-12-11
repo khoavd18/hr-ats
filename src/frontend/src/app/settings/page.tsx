@@ -4,6 +4,7 @@ import { useAuth } from "@/components/auth-provider";
 import { UsersSettings } from "@/components/users-settings";
 import { HiringUnitsSettings } from "@/components/hiring-units-settings";
 import { EmailTemplatesSettings } from "@/components/email-templates-settings";
+import { ZaloTemplatesSettings } from "@/components/zalo-templates-settings";
 import { PrivacySettings } from "@/components/privacy-settings";
 import { MailboxSettings } from "@/components/mailbox-settings";
 import { IntegrationSettings } from "@/components/integration-settings";
@@ -21,6 +22,7 @@ export default function SettingsPage() {
         {user.role === "admin" && <TabsTrigger value="privacy">{t("privacy.title")}</TabsTrigger>}
         <TabsTrigger value="units">{t("units.title")}</TabsTrigger>
         <TabsTrigger value="email-templates">{t("emailTemplates.title")}</TabsTrigger>
+        <TabsTrigger value="zalo-templates">{t("zaloTemplates.title")}</TabsTrigger>
         <TabsTrigger value="mailbox">{t("mailbox.title")}</TabsTrigger>
         {user.role === "admin" && (
           <TabsTrigger value="integrations">{t("integrations.title")}</TabsTrigger>
@@ -42,6 +44,9 @@ export default function SettingsPage() {
       </TabsContent>
       <TabsContent value="email-templates">
         <EmailTemplatesSettings />
+      </TabsContent>
+      <TabsContent value="zalo-templates">
+        <ZaloTemplatesSettings />
       </TabsContent>
       <TabsContent value="mailbox">
         <MailboxSettings />
