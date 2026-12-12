@@ -1,6 +1,6 @@
 # Hướng dẫn & Checklist nghiệm thu Staging / Production — `hr-ats`
 
-Tài liệu này bổ sung cho [docs/deploy.md](deploy.md) để đội kỹ thuật, HR và pháp chế nghiệm thu từng hạng mục `NOT TESTED` trước khi đưa CV ứng viên thật vào hệ thống (mốc mã nguồn: migration head `0025_zalo_zns_messages`).
+Tài liệu này bổ sung cho [docs/deploy.md](deploy.md) để đội kỹ thuật, HR và pháp chế nghiệm thu từng hạng mục `NOT TESTED` trước khi đưa CV ứng viên thật vào hệ thống (mốc mã nguồn: migration head `0026_integration_secrets`).
 
 > **Nguyên tắc bắt buộc**
 > - Không dùng CV thật, email thật hoặc số điện thoại thật của ứng viên trong bước smoke test kỹ thuật; chỉ nạp dữ liệu giả hoặc CV đã được ẩn danh hoàn toàn và có sự cho phép.
@@ -57,8 +57,8 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm api \
   python -m app.scripts.preflight --strict
 ```
 
-- [ ] `alembic current` hiển thị `0025_zalo_zns_messages (head)`.
-- [ ] `preflight --strict` trả về JSON `"status": "ok"` (mã thoát `0`) cho đủ 9 mục (`credentials`, `origin`, `llm`, `embedding`, `ocr`, `storage`, `smtp`, `database`, `redis`; hoặc 7 mục cấu hình cục bộ khi truyền `--skip-live-deps`), và **không** in giá trị secret ra stdout.
+- [ ] `alembic current` hiển thị `0026_integration_secrets (head)`.
+- [ ] `preflight --strict` trả về JSON `"status": "ok"` (mã thoát `0`) cho đủ 11 mục (`credentials`, `origin`, `llm`, `embedding`, `ocr`, `storage`, `smtp`, `email_oauth`, `zalo_zns`, `database`, `redis`; hoặc 9 mục cấu hình cục bộ khi truyền `--skip-live-deps`), và **không** in giá trị secret ra stdout.
 
 ---
 
@@ -167,12 +167,15 @@ Nếu bật `IMAP_ENABLED=true`:
 
 ---
 
-## 8. Tích hợp tuỳ chọn (n8n, Telegram, Google Calendar)
+## 8. Tích hợp tuỳ chọn (n8n, Telegram, Google Calendar, W6/W7, Email OAuth2, Zalo OA/ZNS)
 
-Chỉ thực hiện nếu đơn vị bật profile `automation` (`docker-compose.automation.yml`):
-- [ ] Xác nhận truy cập trang quản trị `https://<N8N_DOMAIN>` từ IP **ngoài** `N8N_ADMIN_NETWORKS` bị Caddy chặn `403`.
-- [ ] Xác nhận webhook HMAC/Telegram (W1, W2, W4, W5) bằng nút **Gửi thử** trong **Cài đặt → Tích hợp** và đối chiếu log chỉ lưu metadata tối thiểu.
-- [ ] Nếu bật đồng bộ lịch Google Calendar (W3 / `T41`), thực hiện đầy đủ theo [docs/google-calendar-live.md](google-calendar-live.md) và [automation/n8n/README.md](../automation/n8n/README.md) trên lịch thử nghiệm (tạo → đổi giờ → huỷ lịch).
+Chỉ thực hiện từng mục tương ứng với tích hợp mà đơn vị bật:
+- [ ] **n8n & cảnh báo nội bộ (W1, W2, W4, W5):** xác nhận truy cập trang quản trị `https://<N8N_DOMAIN>` từ IP **ngoài** `N8N_ADMIN_NETWORKS` bị Caddy chặn `403`; kiểm tra webhook HMAC/Telegram bằng nút **Gửi thử** trong **Cài đặt → Tích hợp** và đối chiếu log chỉ lưu metadata tối thiểu.
+- [ ] **Google Calendar (W3 / `T41`):** thực hiện đầy đủ theo [docs/google-calendar-live.md](google-calendar-live.md) và [automation/n8n/README.md](../automation/n8n/README.md) trên lịch thử nghiệm (tạo → đổi giờ → huỷ lịch).
+- [ ] **Đăng tin tuyển dụng thủ công (W7 / `T43`):** tạo token dịch vụ scope `jobs:publish`, bật kênh `job-publishing` trong **Cài đặt → Tích hợp**, thử đăng/gỡ tin từ tab **Thông tin** của 1 Job mẫu (qua hộp thoại xác nhận) và kiểm tra callback receipt không lộ khoảng lương hoặc liên hệ đơn vị tuyển dụng.
+- [ ] **Nhận CV từ biểu mẫu ngoài (W6 / `T42`):** **giữ `INTEGRATION_CV_INTAKE_ENABLED=false` cho đến khi pháp chế duyệt** nội dung đồng ý và cửa sổ `consent_at` (#117) theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP; khi thử trên staging với CV giả, kiểm tra từ chối khi thiếu đồng ý, giữ quyền chống trùng `Idempotency-Key` và chặn tự gộp danh tính (`CV_IDENTITY_REVIEW_REQUIRED`).
+- [ ] **Email OAuth2 `XOAUTH2` (`T50`):** khi bật `SMTP_AUTH_MODE` / `IMAP_AUTH_MODE` sang `google_oauth2` hoặc `microsoft_oauth2`, xác nhận `preflight --strict` qua mục `email_oauth` (bắt buộc `SMTP_TLS=true`), gửi thử 1 email xác nhận và nhận 1 lượt `poll_inbox` thành công mà không lộ token ra log.
+- [ ] **Zalo OA nội bộ & Zalo ZNS (`T51`–`T52`):** **giữ `ZALO_ZNS_ENABLED=false` cho đến khi pháp chế duyệt** và mẫu ZNS được Zalo phê duyệt (#119). Với Zalo OA nội bộ qua n8n (`zalo-oa-notify.json`), xác nhận chỉ gửi thông báo có liên kết `/applications/{id}` không chứa PII. Với Zalo ZNS trên staging, kiểm tra tạo mẫu trong **Cài đặt → Mẫu Zalo**, tạo nháp + xem trước + xác nhận gửi từ drawer hồ sơ ứng viên có `consent_at`, kiểm tra refresh token xoay vòng được niêm phong trong bảng `integration_secrets` (sống sót sau khi khởi động lại Redis) và Beat `recover_stuck_zalo_messages` đang chạy mỗi 5 phút.
 
 ---
 
@@ -198,7 +201,7 @@ stat -c '%a %n' src/backend/var/storage-backups/storage_*.tar.gz
 - [ ] Đã cấu hình cron chạy hằng ngày (kèm bản sao mã hoá ra ngoài máy chủ/ổ đĩa khác).
 - [ ] Đã diễn tập **khôi phục thật** cả cặp `hr_ats_*.sql.gz` + `storage_*.tar.gz` lên một môi trường/volume cô lập theo [docs/deploy.md](deploy.md#khôi-phục-database-và-file-cv), khởi động lại và mở được CV đã sao lưu.
 - [ ] Đã xác nhận `restore-storage.sh` từ chối archive hỏng mà không xoá dữ liệu hiện có (đã được kiểm chứng trong bản hardening PR #4).
-- [ ] **Quy tắc rollback khi gặp sự cố phát hành:** dừng cập nhật image và quay về tag `APP_VERSION` trước đó; **không** chạy `alembic downgrade` trên database production đã có dữ liệu mới (các migration `0015`–`0021` đều là additive). Khi có sự cố tích hợp/email, tắt cờ `IMAP_ENABLED=false` hoặc `INTEGRATION_WEBHOOKS_ENABLED=false` trước rồi điều tra log.
+- [ ] **Quy tắc rollback khi gặp sự cố phát hành:** dừng cập nhật image và quay về tag `APP_VERSION` trước đó; **không** chạy `alembic downgrade` trên database production đã có dữ liệu mới (các migration `0015`–`0026` đều là additive). Khi có sự cố tích hợp/email/Zalo, tắt cờ `IMAP_ENABLED=false`, `INTEGRATION_WEBHOOKS_ENABLED=false`, `INTEGRATION_CV_INTAKE_ENABLED=false` hoặc `ZALO_ZNS_ENABLED=false` trước rồi điều tra log.
 
 ---
 

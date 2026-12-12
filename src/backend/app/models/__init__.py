@@ -5,6 +5,7 @@ from app.models.candidates import Candidate, CvFile
 from app.models.email import EmailMessage, EmailTemplate, InboundEmail
 from app.models.integrations import (
     IntegrationEvent,
+    IntegrationSecret,
     IntegrationToken,
     JobPublication,
     OverdueWebhookEvent,
@@ -34,6 +35,7 @@ __all__ = [
     "HiringUnit",
     "InboundEmail",
     "IntegrationEvent",
+    "IntegrationSecret",
     "IntegrationToken",
     "Interview",
     "InterviewScorecard",
