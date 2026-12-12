@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.applications import Application
 from app.models.candidates import Candidate
-from app.models.enums import AiLevel, ApplicationStage, ProcessingStatus
+from app.models.enums import AiLevel, ApplicationStage, CandidateSource, ProcessingStatus
 from app.models.users import User
 from app.schemas.ranking import AiCounts, ApplicationRanking, RankedApplication
 from app.services.applications import accessible_job
@@ -63,6 +63,7 @@ def list_applications(
     ai_level: AiLevel | None,
     q: str,
     sort: Literal["ai_score", "created_at"],
+    source: CandidateSource | None = None,
 ) -> ApplicationRanking:
     accessible_job(session, actor, job_id)
     query = visible_applications().where(Application.job_id == job_id)
@@ -72,6 +73,8 @@ def list_applications(
         query = query.where(
             Application.ai_status == ProcessingStatus.done, Application.ai_level == ai_level
         )
+    if source is not None:
+        query = query.where(Candidate.source == source)
     if q.strip():
         term = q.strip()
         query = query.where(
@@ -103,6 +106,7 @@ def list_applications(
             Application.created_at,
             Application.ai_status,
             Application.ai_level,
+            Candidate.source,
         )
         .order_by(*order)
         .offset((page - 1) * page_size)

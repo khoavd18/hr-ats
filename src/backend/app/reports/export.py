@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.models import User
 from app.models.enums import ActivityType
 from app.reports import queries, service
-from app.schemas.reports import Metrics, ReportInput
+from app.schemas.reports import Metrics, ReportInput, SourcesReportInput
 from app.services.export import STAGES
 
 HEADERS = [
@@ -186,3 +186,98 @@ def export_report(session: Session, actor: User, params: ReportInput) -> tuple[b
     output = BytesIO()
     workbook.save(output)
     return output.getvalue(), f"bao-cao-{period.from_date}-{period.to_date}.xlsx"
+
+
+REJECTION_LABELS = {
+    "missing_skills": "Thiếu kỹ năng",
+    "missing_experience": "Thiếu kinh nghiệm",
+    "salary_mismatch": "Lương không phù hợp",
+    "no_response": "Ứng viên không phản hồi",
+    "hiring_unit_declined": "Đơn vị tuyển từ chối",
+    "other": "Khác",
+}
+CHANNEL_LABELS = {
+    "topcv": "TopCV",
+    "vietnamworks": "VietnamWorks",
+    "linkedin": "LinkedIn",
+    "itviec": "ITviec",
+    "careerviet": "CareerViet",
+    "glints": "Glints",
+    "direct_email": "Email trực tiếp / khác",
+}
+
+
+def export_rejections_report(
+    session: Session, actor: User, params: ReportInput
+) -> tuple[bytes, str]:
+    report = service.rejections(session, actor, params)
+    period = report.period
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    _sheet(
+        workbook,
+        "Thông tin",
+        ["Mục", "Giá trị"],
+        [
+            ["Định nghĩa báo cáo", "Bản nháp — chưa được duyệt"],
+            ["Từ ngày (bao gồm)", period.from_date.isoformat()],
+            ["Đến ngày (không bao gồm)", period.to_date.isoformat()],
+            ["Múi giờ", period.timezone],
+            ["Thời điểm truy vấn", period.as_of.astimezone(queries.VIETNAM).isoformat()],
+            ["Người phụ trách", str(period.recruiter_id) if period.recruiter_id else "Tất cả"],
+            ["Job", str(period.job_id) if period.job_id else "Tất cả"],
+            ["Đơn vị tuyển", str(period.hiring_unit_id) if period.hiring_unit_id else "Tất cả"],
+            ["Tổng hồ sơ bị từ chối", report.total],
+            ["Chưa phân loại mã lý do", report.unclassified],
+        ],
+    )
+    rows: list[list[object]] = [
+        [REJECTION_LABELS[item.code], item.count, item.share] for item in report.items
+    ]
+    if report.unclassified > 0:
+        rows.append(
+            [
+                "Chưa phân loại mã lý do",
+                report.unclassified,
+                (report.unclassified / report.total) if report.total else None,
+            ]
+        )
+    _sheet(workbook, "Lý do từ chối", ["Lý do từ chối", "Số hồ sơ", "Tỷ trọng"], rows)
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue(), f"ly-do-tu-choi-{period.from_date}-{period.to_date}.xlsx"
+
+
+def export_sources_report(
+    session: Session, actor: User, params: SourcesReportInput
+) -> tuple[bytes, str]:
+    report = service.sources(session, actor, params)
+    period = report.period
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    _sheet(
+        workbook,
+        "Thông tin",
+        ["Mục", "Giá trị"],
+        [
+            ["Định nghĩa báo cáo", "Bản nháp — toàn hộp thư tuyển dụng"],
+            ["Từ ngày (bao gồm)", period.from_date.isoformat()],
+            ["Đến ngày (không bao gồm)", period.to_date.isoformat()],
+            ["Múi giờ", period.timezone],
+            ["Thời điểm truy vấn", period.as_of.astimezone(queries.VIETNAM).isoformat()],
+            ["Tổng email có CV hợp lệ", report.total_processed],
+            ["Tổng email bỏ qua", report.total_ignored],
+        ],
+    )
+    _sheet(
+        workbook,
+        "Nguồn email CV",
+        ["Kênh tuyển dụng", "Email có CV hợp lệ", "Email bỏ qua", "Tỷ trọng"],
+        [
+            [CHANNEL_LABELS[item.channel], item.processed, item.ignored, item.share]
+            for item in report.items
+        ],
+    )
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue(), f"nguon-email-cv-{period.from_date}-{period.to_date}.xlsx"

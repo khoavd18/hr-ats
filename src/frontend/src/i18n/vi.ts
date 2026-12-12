@@ -1166,6 +1166,31 @@ export const vi = {
   "zaloTemplates.purpose.interview_reminder": "Nhắc lịch phỏng vấn",
   "zaloTemplates.purpose.offer_notice": "Thông báo đề nghị nhận việc",
   "zaloTemplates.purpose.rejection_notice": "Thông báo kết quả chưa phù hợp",
+  "jobs.clone": "Nhân bản",
+  "jobs.cloning": "Đang nhân bản…",
+  "jobs.cloned": "Đã tạo bản sao vị trí tuyển dụng ở trạng thái Nháp.",
+  "jobs.cloneError": "Chưa thể nhân bản vị trí tuyển dụng. Vui lòng thử lại.",
+  "bulk.selectAll": "Chọn tất cả hồ sơ trên trang này",
+  "bulk.selectOne": "Chọn hồ sơ:",
+  "bulk.selected": "Đã chọn {count} hồ sơ",
+  "bulk.targetStage": "Chuyển sang bước",
+  "bulk.apply": "Chuyển bước",
+  "bulk.clear": "Bỏ chọn",
+  "bulk.moved": "Đã chuyển {moved} hồ sơ sang {stage}.",
+  "bulk.movedPartial":
+    "Đã chuyển {moved} hồ sơ sang {stage}; {failed} hồ sơ không thể chuyển ở bước hiện tại.",
+  "bulk.noneMoved": "Không có hồ sơ nào chuyển được sang bước đã chọn.",
+  "bulk.undone": "Đã hoàn tác {count} hồ sơ.",
+  "bulk.undoPartial": "Đã hoàn tác {undone} hồ sơ; {failed} hồ sơ không thể hoàn tác.",
+  "bulk.error": "Chưa thể thực hiện chuyển bước hàng loạt. Vui lòng thử lại.",
+  "bulk.rejectTitle": "Chuyển hàng loạt sang Không phù hợp",
+  "bulk.rejectHelp":
+    "Chọn lý do áp dụng cho {count} hồ sơ đã chọn. Hệ thống không tự gửi email từ chối; bạn có thể hoàn tác sau khi chuyển.",
+  "bulk.confirmReject": "Xác nhận chuyển",
+  "bulk.undo": "Hoàn tác hàng loạt",
+  "reports.rejectionsExport": "Xuất Excel lý do từ chối",
+  "reports.sourcesExport": "Xuất Excel nguồn email CV",
+  "reports.exportError": "Chưa thể tải tệp Excel báo cáo. Vui lòng thử lại.",
 } as const;
 
 export type TranslationKey = keyof typeof vi;

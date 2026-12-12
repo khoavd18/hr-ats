@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,12 +37,49 @@ const percentFmt = new Intl.NumberFormat("vi-VN", {
 
 export function RejectionReasonsCard({ params, scopeKey }: { params: string; scopeKey: string }) {
   const [open, setOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const query = useQuery({
     queryKey: ["reports-rejections", scopeKey, params],
     queryFn: ({ signal }) => api<RejectionsResponse>(`/reports/rejections?${params}`, { signal }),
     enabled: open,
     retry: false,
   });
+
+  async function downloadExcel() {
+    if (exporting) return;
+    setExporting(true);
+    setExportError(false);
+    try {
+      const blob = await api<Blob>(`/reports/rejections/export.xlsx?${params}`, {
+        responseType: "blob",
+      });
+      if (!mounted.current) return;
+      const search = new URLSearchParams(params);
+      const from = search.get("from") ?? "tu";
+      const to = search.get("to") ?? "den";
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `ly-do-tu-choi-${from}-${to}.xlsx`;
+      anchor.style.display = "none";
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      if (mounted.current) setExportError(true);
+    } finally {
+      if (mounted.current) setExporting(false);
+    }
+  }
 
   return (
     <section className="space-y-4 rounded-lg border bg-card p-6">
@@ -76,16 +113,32 @@ export function RejectionReasonsCard({ params, scopeKey }: { params: string; sco
           )}
           {query.data && (
             <>
-              <div className="flex flex-wrap gap-2">
-                <Badge variant="secondary">
-                  {`${t("reports.rejectionsTotal")}: ${numberFmt.format(query.data.total)}`}
-                </Badge>
-                {query.data.unclassified > 0 && (
-                  <Badge variant="outline">
-                    {`${t("reports.rejectionsUnclassified")}: ${numberFmt.format(query.data.unclassified)}`}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="secondary">
+                    {`${t("reports.rejectionsTotal")}: ${numberFmt.format(query.data.total)}`}
                   </Badge>
-                )}
+                  {query.data.unclassified > 0 && (
+                    <Badge variant="outline">
+                      {`${t("reports.rejectionsUnclassified")}: ${numberFmt.format(query.data.unclassified)}`}
+                    </Badge>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={exporting}
+                  onClick={() => void downloadExcel()}
+                >
+                  {exporting ? t("ranking.exporting") : t("reports.rejectionsExport")}
+                </Button>
               </div>
+              {exportError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {t("reports.exportError")}
+                </p>
+              )}
               {query.data.total === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("reports.rejectionsEmpty")}</p>
               ) : (
