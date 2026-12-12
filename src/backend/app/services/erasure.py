@@ -13,16 +13,18 @@ soon as no CV from before the deletion is still waiting to be processed.
 import hashlib
 import hmac
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, delete, exists, null, select, update
+from sqlalchemy import and_, delete, exists, null, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import Activity, Candidate, CvFile, ErasedContact, InboundEmail
 from app.models.enums import ProcessingStatus
 from app.storage import Storage, StorageError
+
+UNLINKED_FAILED_RETENTION_DAYS = 30
 
 
 def contact_hash(value: str) -> str:
@@ -147,14 +149,42 @@ def sweep_erased_files(session: Session, storage: Storage) -> None:
     session.commit()
 
 
+def sweep_abandoned_failed_files(session: Session, storage: Storage, now: datetime) -> int:
+    """Erase unlinked failed CVs abandoned in the review queue beyond retention window."""
+    cutoff = now - timedelta(days=UNLINKED_FAILED_RETENTION_DAYS)
+    rows = list(
+        session.scalars(
+            select(CvFile)
+            .where(
+                CvFile.candidate_id.is_(None),
+                CvFile.deleted_at.is_(None),
+                CvFile.status == ProcessingStatus.failed,
+                CvFile.created_at <= cutoff,
+            )
+            .order_by(CvFile.id)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for file in rows:
+        erase_unlinked_file(session, storage, file, now)
+    session.commit()
+    return len(rows)
+
+
 def prune_erased_contacts(session: Session) -> None:
-    """Drop markers once no CV received before that deletion is still queued."""
+    """Drop markers once no CV received before that deletion is queued or awaiting review."""
     waiting = exists().where(
         and_(
-            CvFile.status.in_([ProcessingStatus.pending, ProcessingStatus.running]),
             CvFile.deleted_at.is_(None),
             CvFile.candidate_id.is_(None),
             CvFile.created_at <= ErasedContact.frozen_at,
+            or_(
+                CvFile.status.in_([ProcessingStatus.pending, ProcessingStatus.running]),
+                and_(
+                    CvFile.status == ProcessingStatus.failed,
+                    CvFile.storage_key.is_not(None),
+                ),
+            ),
         )
     )
     session.execute(delete(ErasedContact).where(~waiting))

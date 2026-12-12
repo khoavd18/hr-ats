@@ -245,6 +245,17 @@ def merge(session: Session, actor: User, source_id: UUID, target_id: UUID) -> Ca
             .where(Activity.candidate_id == source_id)
             .values(candidate_id=target_id)
         )
+        if source.consent_at is not None and (
+            target.consent_at is None
+            or source.consent_at > target.consent_at
+            or (
+                source.consent_at == target.consent_at
+                and not target.consent_note
+                and source.consent_note
+            )
+        ):
+            target.consent_at = source.consent_at
+            target.consent_note = source.consent_note
         source.merged_into_id = target_id
         source.deleted_at = now
         log_activity(

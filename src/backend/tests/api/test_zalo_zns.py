@@ -11,7 +11,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.models import AuditLog, ZaloMessage, ZaloTemplate
+from app.models import AuditLog, IntegrationSecret, ZaloMessage, ZaloTemplate
 from app.models.users import UserRole
 from app.services.privacy import freeze_candidate, purge_candidate
 from app.storage import LocalStorage
@@ -361,3 +361,123 @@ def test_confirm_send_gated_by_flag_worker_delivery_rate_cap_cancel_and_purge(
     assert row.scheduled_for is None
     assert row.status == "cancelled"
     assert row.deleted_at is not None
+
+
+def test_zalo_db_secret_store_survives_redis_flush_and_env_rebootstrap(db_session):
+    settings = get_settings().model_copy(
+        update={
+            "secret_key": SecretStr("synthetic-signing-key-at-least-32-bytes-long"),
+            "zalo_oa_app_id": "app-durable-52",
+            "zalo_oa_secret_key": SecretStr("SECRET_ZALO_APP_52"),
+            "zalo_oa_refresh_token": SecretStr("ENV_SEED_REFRESH_V1"),
+        }
+    )
+
+    @contextmanager
+    def db_scope():
+        yield db_session
+
+    store = zalo_client.DbSecretStore(db_scope)
+    redis = _FakeRedis()
+    sent_refresh_tokens: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = req.content.decode()
+        for part in body.split("&"):
+            if part.startswith("refresh_token="):
+                sent_refresh_tokens.append(part.split("=", 1)[1])
+        idx = len(sent_refresh_tokens)
+        return httpx.Response(
+            200,
+            json={
+                "access_token": f"ACCESS_{idx}",
+                "refresh_token": f"ROTATED_REFRESH_{idx}",
+                "expires_in": 3600,
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    token1 = zalo_client.get_oa_access_token(
+        settings, transport=transport, redis_client=redis, secret_store=store
+    )
+    assert token1 == "ACCESS_1"
+    assert sent_refresh_tokens == ["ENV_SEED_REFRESH_V1"]
+
+    # Durable PostgreSQL row holds only sealed ciphertext, never plaintext.
+    rows = list(db_session.scalars(select(IntegrationSecret)))
+    assert len(rows) == 1
+    assert "ROTATED_REFRESH_1" not in rows[0].sealed_value
+    assert rows[0].expires_at is not None
+
+    # Even after a complete Redis flush, the next refresh reads ROTATED_REFRESH_1 from PostgreSQL.
+    redis.store.clear()
+    token2 = zalo_client.get_oa_access_token(
+        settings,
+        force_refresh=True,
+        transport=transport,
+        redis_client=redis,
+        secret_store=store,
+    )
+    assert token2 == "ACCESS_2"
+    assert sent_refresh_tokens == ["ENV_SEED_REFRESH_V1", "ROTATED_REFRESH_1"]
+
+    # Re-bootstrapping ZALO_OA_REFRESH_TOKEN in env cleanly supersedes stale persisted rotations.
+    rebootstrapped = settings.model_copy(
+        update={"zalo_oa_refresh_token": SecretStr("ENV_SEED_REFRESH_V2")}
+    )
+    token3 = zalo_client.get_oa_access_token(
+        rebootstrapped,
+        transport=transport,
+        redis_client=redis,
+        secret_store=store,
+    )
+    assert token3 == "ACCESS_3"
+    assert sent_refresh_tokens == [
+        "ENV_SEED_REFRESH_V1",
+        "ROTATED_REFRESH_1",
+        "ENV_SEED_REFRESH_V2",
+    ]
+
+
+def test_recover_stuck_zalo_messages_only_fails_expired_sending_rows(db_session, account, zalo_env):
+    data, tpl, _ = zalo_env
+    now = datetime.now(UTC)
+    stuck = ZaloMessage(
+        application_id=data.application.id,
+        template_id=tpl.id,
+        to_phone="84900000123",
+        template_data={"candidate_name": "Giả 1", "time_slot": "09:00"},
+        tracking_id="trk-stuck-1",
+        status="sending",
+        created_by=account.id,
+        confirmed_by=account.id,
+        confirmed_at=now - timedelta(minutes=10),
+        scheduled_for=now - timedelta(minutes=10),
+        updated_at=now - timedelta(minutes=6),
+    )
+    fresh = ZaloMessage(
+        application_id=data.application.id,
+        template_id=tpl.id,
+        to_phone="84900000123",
+        template_data={"candidate_name": "Giả 2", "time_slot": "10:00"},
+        tracking_id="trk-fresh-1",
+        status="sending",
+        created_by=account.id,
+        confirmed_by=account.id,
+        confirmed_at=now - timedelta(minutes=2),
+        scheduled_for=now - timedelta(minutes=2),
+        updated_at=now - timedelta(minutes=2),
+    )
+    db_session.add_all([stuck, fresh])
+    db_session.commit()
+
+    recovered = zalo_worker.recover_stuck_messages(db_session, now)
+    assert recovered == 1
+
+    db_session.refresh(stuck)
+    db_session.refresh(fresh)
+    assert stuck.status == "failed"
+    assert stuck.error_code == "ZALO_WORKER_TIMEOUT"
+    assert stuck.scheduled_for is None
+    assert fresh.status == "sending"
+    assert fresh.error_code is None

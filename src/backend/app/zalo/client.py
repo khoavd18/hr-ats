@@ -4,14 +4,20 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from datetime import UTC, datetime, timedelta
 from time import monotonic
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 from redis import Redis
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.security import open_scoped_secret, seal_scoped_secret
+from app.models.integrations import IntegrationSecret
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +38,56 @@ class ZaloClientError(RuntimeError):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class SecretStore(Protocol):
+    def read(self, key: str) -> str | None: ...
+
+    def write(self, key: str, sealed_value: str, expires_at: datetime | None) -> None: ...
+
+
+class DbSecretStore:
+    """Short-lived PostgreSQL transaction store for durable sealed rotating refresh tokens."""
+
+    def __init__(self, session_factory: Callable[[], AbstractContextManager[Session]]) -> None:
+        self._session_factory = session_factory
+
+    def read(self, key: str) -> str | None:
+        try:
+            with self._session_factory() as session:
+                row = session.get(IntegrationSecret, key)
+                if row is None:
+                    return None
+                if row.expires_at is not None and row.expires_at <= datetime.now(UTC):
+                    return None
+                return row.sealed_value
+        except Exception:
+            logger.warning("Unable to read durable sealed integration secret")
+            return None
+
+    def write(self, key: str, sealed_value: str, expires_at: datetime | None) -> None:
+        now = datetime.now(UTC)
+        try:
+            with self._session_factory() as session:
+                stmt = insert(IntegrationSecret).values(
+                    key=key,
+                    sealed_value=sealed_value,
+                    expires_at=expires_at,
+                    updated_at=now,
+                )
+                session.execute(
+                    stmt.on_conflict_do_update(
+                        index_elements=[IntegrationSecret.key],
+                        set_={
+                            "sealed_value": stmt.excluded.sealed_value,
+                            "expires_at": stmt.excluded.expires_at,
+                            "updated_at": stmt.excluded.updated_at,
+                        },
+                    )
+                )
+                session.commit()
+        except Exception:
+            logger.warning("Unable to persist durable sealed integration secret")
 
 
 def _is_valid_ascii_secret(value: object) -> bool:
@@ -58,8 +114,10 @@ def normalize_vn_phone(raw: str | None) -> str | None:
     return normalized
 
 
-def _cache_keys(app_id: str) -> tuple[str, str, str]:
-    fingerprint = hashlib.sha256(app_id.strip().encode()).hexdigest()
+def _cache_keys(app_id: str, env_refresh: str) -> tuple[str, str, str]:
+    # Include the configured bootstrap refresh token in the digest so re-bootstrapping
+    # ZALO_OA_REFRESH_TOKEN in env cleanly supersedes stale persisted rotations.
+    fingerprint = hashlib.sha256(f"{app_id.strip()}:{env_refresh.strip()}".encode()).hexdigest()
     return (
         f"hr_ats:zalo_oauth:access:{fingerprint}",
         f"hr_ats:zalo_oauth:refresh:{fingerprint}",
@@ -178,6 +236,7 @@ def get_oa_access_token(
     force_refresh: bool = False,
     transport: httpx.BaseTransport | None = None,
     redis_client: Any | None = None,
+    secret_store: SecretStore | None = None,
 ) -> str:
     app_id = settings.zalo_oa_app_id.strip()
     secret_key = settings.zalo_oa_secret_key.get_secret_value().strip()
@@ -188,12 +247,22 @@ def get_oa_access_token(
         or not _is_valid_ascii_secret(env_refresh)
     ):
         raise ZaloClientError("ZALO_NOT_CONFIGURED")
-    access_key, refresh_key, aad = _cache_keys(app_id)
+    access_key, refresh_key, aad = _cache_keys(app_id, env_refresh)
     if not force_refresh:
         cached = _redis_get(access_key, f"access:{aad}", settings, redis_client)
         if cached:
             return cached
-    refresh_token = _redis_get(refresh_key, f"refresh:{aad}", settings, redis_client) or env_refresh
+    refresh_token: str | None = None
+    if secret_store is not None:
+        sealed_db = secret_store.read(refresh_key)
+        if sealed_db:
+            opened = open_scoped_secret(SEAL_PURPOSE, f"refresh:{aad}", sealed_db, settings)
+            if _is_valid_ascii_secret(opened):
+                refresh_token = opened
+    if not refresh_token:
+        refresh_token = (
+            _redis_get(refresh_key, f"refresh:{aad}", settings, redis_client) or env_refresh
+        )
     try:
         payload = _post_bounded_json(
             ZALO_OAUTH_URL,
@@ -222,6 +291,15 @@ def get_oa_access_token(
     rotated_refresh = payload.get("refresh_token")
     if _is_valid_ascii_secret(rotated_refresh):
         assert isinstance(rotated_refresh, str)
+        if secret_store is not None:
+            sealed_refresh = seal_scoped_secret(
+                SEAL_PURPOSE, f"refresh:{aad}", rotated_refresh, settings
+            )
+            secret_store.write(
+                refresh_key,
+                sealed_refresh,
+                datetime.now(UTC) + timedelta(seconds=REFRESH_CACHE_TTL_SECONDS),
+            )
         _redis_set(
             refresh_key,
             f"refresh:{aad}",
@@ -242,6 +320,7 @@ def send_template(
     tracking_id: str,
     transport: httpx.BaseTransport | None = None,
     redis_client: Any | None = None,
+    secret_store: SecretStore | None = None,
 ) -> str | None:
     normalized = normalize_vn_phone(phone)
     if normalized is None:
@@ -253,6 +332,7 @@ def send_template(
             force_refresh=force_refresh,
             transport=transport,
             redis_client=redis_client,
+            secret_store=secret_store,
         )
         try:
             payload = _post_bounded_json(

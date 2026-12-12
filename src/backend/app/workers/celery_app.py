@@ -106,6 +106,10 @@ def create_celery_app(settings: Settings) -> Celery:
                 "task": "recover_report_deliveries",
                 "schedule": 60.0,
             },
+            "recover-stuck-zalo": {
+                "task": "recover_stuck_zalo_messages",
+                "schedule": 300.0,
+            },
             **(
                 {
                     "deliver-integration-webhooks": {

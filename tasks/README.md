@@ -70,6 +70,7 @@ Trạng thái task trong `PROGRESS.md`: `todo` → `review` (agent làm xong) �
 | T49 | Nhận diện kênh email tuyển dụng VN và tăng cường ẩn danh CV | T11, T24, T26, T29 | Đợt C · Tối ưu VN |
 | T50 | Gmail / Microsoft 365 OAuth2 (`XOAUTH2`) cho SMTP & IMAP | T23, T24, T46 | Tích hợp email doanh nghiệp |
 | T51 | Zalo OA nội bộ HR qua n8n & Zalo ZNS gửi ứng viên có HR duyệt + consent | T22, T23, T29, T39 | Tích hợp Zalo VN |
+| T52 | Bền vững token Zalo, đóng 2 mục riêng tư, kiểm toán dependency, CI Node 24 & E2E T43/T51 | T42, T43, T50, T51 | Gia cố vận hành |
 
 **Mốc M1** là bản đầu tiên HR dùng được: tạo Job, kéo thả CV, xem xếp hạng có lý do, phản hồi AI, tìm trong kho CV, xuất Excel.
 
