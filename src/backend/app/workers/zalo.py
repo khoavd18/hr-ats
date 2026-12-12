@@ -3,7 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -165,6 +166,7 @@ def send_zalo_message(message_id: str, tracking_id: str, scheduled_for: str) -> 
             template_id=template_code,
             template_data=cleaned_data,
             tracking_id=tracking_id,
+            secret_store=zalo_client.DbSecretStore(worker_session),
         )
     except zalo_client.ZaloClientError as exc:
         failure_code = exc.code[:64]
@@ -208,3 +210,37 @@ def send_zalo_message(message_id: str, tracking_id: str, scheduled_for: str) -> 
                 },
             )
         session.commit()
+
+
+def recover_stuck_messages(session: Session, now: datetime) -> int:
+    """Fail ZaloMessage rows stuck in 'sending' past the lease so HR can inspect and retry."""
+    cutoff = now - timedelta(minutes=SENDING_LEASE_MINUTES)
+    stuck_ids = (
+        select(ZaloMessage.id)
+        .where(
+            ZaloMessage.status == "sending",
+            ZaloMessage.deleted_at.is_(None),
+            ZaloMessage.updated_at <= cutoff,
+        )
+        .order_by(ZaloMessage.id)
+        .with_for_update(skip_locked=True)
+    )
+    recovered_ids = session.scalars(
+        update(ZaloMessage)
+        .where(ZaloMessage.id.in_(stuck_ids))
+        .values(
+            status="failed",
+            error_code="ZALO_WORKER_TIMEOUT",
+            scheduled_for=None,
+            updated_at=now,
+        )
+        .returning(ZaloMessage.id)
+    ).all()
+    session.commit()
+    return len(recovered_ids)
+
+
+@celery_app.task(name="recover_stuck_zalo_messages")
+def recover_stuck_zalo_messages() -> None:
+    with worker_session() as session:
+        recover_stuck_messages(session, datetime.now(UTC))

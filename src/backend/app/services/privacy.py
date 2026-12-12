@@ -41,6 +41,7 @@ from app.services.audit import record_audit
 from app.services.erasure import (
     prune_erased_contacts,
     record_erased_contacts,
+    sweep_abandoned_failed_files,
     sweep_erased_files,
 )
 from app.storage import Storage, StorageError
@@ -601,6 +602,7 @@ def enforce_retention(session: Session, storage: Storage, *, now: datetime | Non
             session.rollback()
             # Retry on the next daily run; one storage failure cannot stop peers.
             continue
-    # Housekeeping for CVs that arrived before a deletion (review F1).
+    # Housekeeping for CVs that arrived before a deletion (review F1) and abandoned failed CVs.
+    sweep_abandoned_failed_files(session, storage, now)
     sweep_erased_files(session, storage)
     prune_erased_contacts(session)

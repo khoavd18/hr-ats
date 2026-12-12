@@ -111,6 +111,13 @@ def test_task_reminders_run_at_eight_vietnam_time_and_rules_hourly():
             "schedule": 3600.0,
         }
         assert application.conf.task_routes["remind_due_tasks"] == {"queue": "email"}
+        assert application.conf.beat_schedule["recover-stuck-zalo"] == {
+            "task": "recover_stuck_zalo_messages",
+            "schedule": 300.0,
+        }
+        assert application.amqp.router.route({}, "recover_stuck_zalo_messages")["queue"].name == (
+            "default"
+        )
     finally:
         application.close()
         celery_app.set_current()
