@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.applications import Application
 from app.models.candidates import Candidate
-from app.models.enums import AiLevel, ApplicationStage, ProcessingStatus
+from app.models.enums import AiLevel, ApplicationStage, CandidateSource, ProcessingStatus
 from app.models.users import User
 from app.services.applications import accessible_job
 from app.services.audit import record_audit
@@ -62,9 +62,18 @@ def _slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", ascii_value.lower()).strip("-") or "job"
 
 
-def export_job(session: Session, actor: User, job_id: UUID, ip: str | None) -> tuple[bytes, str]:
+def export_job(
+    session: Session,
+    actor: User,
+    job_id: UUID,
+    ip: str | None,
+    *,
+    source: CandidateSource | None = None,
+) -> tuple[bytes, str]:
     job = accessible_job(session, actor, job_id)
     query = visible_applications().where(Application.job_id == job.id)
+    if source is not None:
+        query = query.where(Candidate.source == source)
     level_order = case(
         (Application.ai_status != ProcessingStatus.done, 4),
         (Application.ai_level == AiLevel.high, 0),
@@ -116,6 +125,9 @@ def export_job(session: Session, actor: User, job_id: UUID, ip: str | None) -> t
     for cell in sheet["J"][1:]:
         cell.number_format = "yyyy-mm-dd"
 
+    audit_details: dict[str, object] = {"record_count": len(rows), "job_id": str(job.id)}
+    if source is not None:
+        audit_details["source"] = source.value
     record_audit(
         session,
         actor_id=actor.id,
@@ -123,7 +135,7 @@ def export_job(session: Session, actor: User, job_id: UUID, ip: str | None) -> t
         entity="job",
         entity_id=job.id,
         ip=ip,
-        details={"record_count": len(rows), "job_id": str(job.id)},
+        details=audit_details,
     )
     output = io.BytesIO()
     workbook.save(output)

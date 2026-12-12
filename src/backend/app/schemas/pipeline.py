@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.models.enums import AiLevel, ApplicationStage, ProcessingStatus
 from app.schemas.core import ApplicationRead
@@ -68,3 +68,39 @@ class PipelineColumn(BaseModel):
 class JobPipeline(BaseModel):
     columns: list[PipelineColumn]
     total: int
+
+
+class BulkMoveInput(InputModel):
+    application_ids: Annotated[list[UUID], Field(min_length=1, max_length=50)]
+    to_stage: ApplicationStage
+    note: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
+        | None
+    ) = None
+    rejected_reason: RejectedReason | None = None
+
+    @model_validator(mode="after")
+    def rejection(self) -> Self:
+        if (self.to_stage == ApplicationStage.rejected) != (self.rejected_reason is not None):
+            raise ValueError("Rejection reason required only for rejected stage")
+        return self
+
+
+class BulkUndoInput(InputModel):
+    application_ids: Annotated[list[UUID], Field(min_length=1, max_length=50)]
+
+
+class BulkStageItem(BaseModel):
+    application_id: UUID
+    from_stage: ApplicationStage
+    to_stage: ApplicationStage
+
+
+class BulkStageFailure(BaseModel):
+    application_id: UUID
+    code: str
+
+
+class BulkStageResponse(BaseModel):
+    succeeded: list[BulkStageItem]
+    failed: list[BulkStageFailure]

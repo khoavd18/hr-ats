@@ -8,6 +8,8 @@ import { api, ApiError } from "@/lib/api";
 import { t } from "@/i18n/vi";
 import type { RankedApplication, Ranking } from "@/lib/ranking-types";
 
+const routerPush = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: routerPush }) }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   api: vi.fn(),
@@ -33,6 +35,7 @@ function show(component = <JobDetail jobId="job" />) {
   return render(<QueryClientProvider client={client}>{component}</QueryClientProvider>);
 }
 beforeEach(() => {
+  routerPush.mockReset();
   vi.mocked(api).mockReset();
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === "/jobs/job")

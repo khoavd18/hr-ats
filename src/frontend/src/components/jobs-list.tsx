@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { QueryFeedback } from "@/components/query-feedback";
 import { AiCounts } from "@/components/ai-counts";
@@ -22,10 +24,29 @@ import { jobStatuses, type Job, type JobOptions } from "@/lib/job-types";
 import { t } from "@/i18n/vi";
 
 export function JobsList() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [owner, setOwner] = useState("");
+  const [cloningId, setCloningId] = useState<string | null>(null);
+  const [cloneError, setCloneError] = useState(false);
+  async function cloneJob(id: string) {
+    if (cloningId) return;
+    setCloningId(id);
+    setCloneError(false);
+    try {
+      const created = await api<Job>(`/jobs/${id}/clone`, { method: "POST" });
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      toast.success(t("jobs.cloned"));
+      router.push(`/jobs/${created.id}/edit`);
+    } catch {
+      setCloneError(true);
+    } finally {
+      setCloningId(null);
+    }
+  }
   const options = useQuery({
     queryKey: ["job-options"],
     queryFn: ({ signal }) => api<JobOptions>("/jobs/options", { signal }),
@@ -116,6 +137,11 @@ export function JobsList() {
           void options.refetch();
         }}
       />
+      {cloneError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("jobs.cloneError")}
+        </p>
+      )}
       {jobs.data && (
         <>
           <div className="rounded-lg border bg-card">
@@ -177,9 +203,20 @@ export function JobsList() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <Button asChild variant="outline" size="sm">
-                        <Link href={`/jobs/${job.id}/edit`}>{t("jobs.edit")}</Link>
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={cloningId !== null}
+                          onClick={() => void cloneJob(job.id)}
+                        >
+                          {cloningId === job.id ? t("jobs.cloning") : t("jobs.clone")}
+                        </Button>
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={`/jobs/${job.id}/edit`}>{t("jobs.edit")}</Link>
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

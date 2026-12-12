@@ -100,6 +100,7 @@ def test_level_then_score_order_ties_nulls_pagination_and_shared_counts(
         "created_at",
         "ai_status",
         "ai_level",
+        "source",
     }
     for path in [f"/api/v1/jobs/{records.job.id}", "/api/v1/jobs"]:
         jobs = client.get(path).json()
