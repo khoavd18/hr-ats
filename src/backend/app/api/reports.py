@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, Response
 from app.api.dependencies import DB, CurrentUser
 from app.reports import service
 from app.reports.export import (
+    export_hiring_units_report,
     export_rejections_report,
     export_report,
     export_sources_report,
@@ -12,6 +13,7 @@ from app.reports.export import (
 from app.schemas.reports import (
     AgreementReport,
     FunnelReport,
+    HiringUnitsReport,
     RecruitersReport,
     RejectionsReport,
     ReportInput,
@@ -87,6 +89,31 @@ def sources(params: SourceParams, response: Response, session: DB, actor: Curren
 )
 def export_sources(params: SourceParams, session: DB, actor: CurrentUser) -> Response:
     content, filename = export_sources_report(session, actor, params)
+    return Response(
+        content=content,
+        media_type=XLSX,
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
+
+
+@router.get("/hiring-units", response_model=HiringUnitsReport)
+def hiring_units(params: Params, response: Response, session: DB, actor: CurrentUser):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return service.hiring_units(session, actor, params)
+
+
+@router.get(
+    "/hiring-units/export.xlsx",
+    response_class=Response,
+    responses={200: {"content": {XLSX: {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def export_hiring_units(params: Params, session: DB, actor: CurrentUser) -> Response:
+    content, filename = export_hiring_units_report(session, actor, params)
     return Response(
         content=content,
         media_type=XLSX,

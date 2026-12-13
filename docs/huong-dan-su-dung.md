@@ -168,6 +168,7 @@ Hệ thống hỗ trợ gửi email **mời phỏng vấn**, **thư từ chối*
    - Phân bổ theo mức đánh giá AI (Cao / Trung bình / Thấp)
    - Tiến trình theo vị trí tuyển dụng
    - Thống kê theo từng recruiter
+   - Hiệu suất theo đơn vị tuyển / khách hàng (mở thẻ **Hiệu suất theo đơn vị tuyển** để xem số Job đang mở, CV mới, đã gửi đơn vị, phỏng vấn, offer, nhận việc, tỉ lệ PV → Offer, doanh thu phí và bấm **Xuất Excel**)
 
 ### Kiểm tra và gửi báo cáo (dành cho quản lý)
 

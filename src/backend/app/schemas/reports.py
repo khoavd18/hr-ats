@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.email.sources import InboundChannel
-from app.models.enums import ActivityType, ApplicationStage
+from app.models.enums import ActivityType, ApplicationStage, HiringUnitKind
 
 
 class ReportInput(BaseModel):
@@ -183,3 +183,24 @@ class SourcesReport(BaseModel):
     total_processed: int = 0
     total_ignored: int = 0
     items: list[InboundSourceBucket]
+
+
+class HiringUnitMetrics(BaseModel):
+    hiring_unit_id: UUID
+    hiring_unit_name: str
+    kind: HiringUnitKind
+    is_active: bool
+    open_jobs: int = 0
+    total_jobs: int = 0
+    new_cvs: int = 0
+    submitted: int = 0
+    interviews: int = 0
+    offers: int = 0
+    placements: int = 0
+    interview_to_offer_rate: float | None = None
+    placement_revenue: RevenueMetric = Field(default_factory=RevenueMetric)
+
+
+class HiringUnitsReport(BaseModel):
+    period: ReportPeriod
+    items: list[HiringUnitMetrics]

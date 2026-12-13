@@ -12,6 +12,7 @@ from app.schemas.reports import (
     AgreementMetric,
     AgreementReport,
     FunnelReport,
+    HiringUnitsReport,
     Metrics,
     RecruiterMetrics,
     RecruitersReport,
@@ -103,4 +104,12 @@ def sources(
         total_processed=total_processed,
         total_ignored=total_ignored,
         items=items,
+    )
+
+
+def hiring_units(session: Session, actor: User, params: ReportInput) -> HiringUnitsReport:
+    start, end, filters, period = queries.prepare(session, actor, params)
+    return HiringUnitsReport(
+        period=period,
+        items=queries.hiring_units_breakdown(session, start, end, filters),
     )

@@ -634,7 +634,15 @@ chưa nằm trong T25; lịch sử hồ sơ dùng GET applications/{id} hiện c
 - `GET /reports/funnel?job_id=&from=&to=` → số lượng và tỉ lệ theo stage
 - `GET /reports/recruiters?from=&to=` → bảng theo recruiter
 - `GET /reports/ai-agreement?from=&to=` → tỉ lệ đồng ý với AI
-- `GET /reports/export.xlsx?...`
+- `GET /reports/hiring-units?from=&to=&recruiter_id=&job_id=&hiring_unit_id=` → bảng hiệu suất theo đơn vị tuyển / khách hàng (T58)
+- `GET /reports/export.xlsx?...` · `GET /reports/hiring-units/export.xlsx?...` (T58)
+
+### Contract T58 · Báo cáo hiệu suất theo đơn vị tuyển & Việt hoá nhật ký truy cập
+
+- `GET /reports/hiring-units?from=&to=&recruiter_id=&job_id=&hiring_unit_id=`: dùng cùng query model, quyền `reports.view`, phạm vi RBAC (`recruiter` chỉ tính Job có quyền và tự giới hạn theo chính mình; `recruiter_id` khác → 403; `job_id` ngoài phạm vi → 403) và `definition_status: "draft"` như Contract T26; trả `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
+- Trả `{period, items}` xếp giảm dần theo `placements`, `offers`, `submitted`, sau đó tên đơn vị tăng dần rồi `hiring_unit_id`. Mỗi mục gồm `hiring_unit_id`, `hiring_unit_name`, `kind` (`client|department`), `is_active`, `open_jobs`, `total_jobs`, `new_cvs`, `submitted`, `interviews`, `offers`, `placements`, `interview_to_offer_rate` (`offers / interviews`, `null` khi `interviews = 0`), và `placement_revenue` (`{amount, known_count, missing_count}`). Không trả `contact_name`, `contact_email` hay PII ứng viên. Đơn vị ngoài phạm vi của `recruiter` trả rỗng, không lộ tên đơn vị.
+- `GET /reports/hiring-units/export.xlsx?...`: cùng bộ lọc và quyền như trên; trả workbook `.xlsx` (`attachment; filename="don-vi-tuyen-<from>-<to>.xlsx"`, `no-store`, `nosniff`) gồm 2 sheet `Thông tin` và `Hiệu suất đơn vị tuyển`; mọi chuỗi văn bản ghi kiểu OOXML string (`data_type="s"`) để chống công thức Excel độc hại.
+- Giao diện Nhật ký truy cập (`GET /audit-log`, T29) dịch đầy đủ toàn bộ 45 mã hành động `audit_log` hiện có trong hệ thống (T04–T57) sang nhãn tiếng Việt rõ ràng trong cả bảng dữ liệu và bộ lọc.
 
 ### Contract T45 · Báo cáo AI có duyệt
 
