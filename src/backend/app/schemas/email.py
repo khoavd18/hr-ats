@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -154,3 +154,68 @@ class SendTemplateChoice(BaseModel):
 
 class SendTemplateChoices(BaseModel):
     items: list[SendTemplateChoice]
+
+
+MAX_BULK_EMAIL = 50
+
+
+class BulkEmailPreviewInput(InputModel):
+    application_ids: Annotated[list[UUID], Field(min_length=1, max_length=MAX_BULK_EMAIL)]
+    template_id: UUID
+    subject: Subject | None = None
+    body: Body | None = None
+
+    @field_validator("application_ids")
+    @classmethod
+    def dedupe_ids(cls, values: list[UUID]) -> list[UUID]:
+        return list(dict.fromkeys(values))
+
+    @field_validator("subject")
+    @classmethod
+    def single_line_subject(cls, value: str | None) -> str | None:
+        if value is not None and any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Tiêu đề phải nằm trên một dòng.")
+        return value
+
+
+class BulkEmailSendInput(BulkEmailPreviewInput):
+    confirmed: Literal[True]
+
+
+class BulkEmailPreviewItem(BaseModel):
+    application_id: UUID
+    candidate_name: str
+    to_email: str
+    subject: str
+    body: str
+    body_html: str
+    has_calendar: bool = False
+
+
+class BulkEmailSkippedItem(BaseModel):
+    application_id: UUID
+    candidate_name: str
+    code: str
+    message: str
+
+
+class BulkEmailPreviewResponse(BaseModel):
+    template_id: UUID
+    template_name: str
+    template_subject: str
+    template_body: str
+    ready: list[BulkEmailPreviewItem]
+    skipped: list[BulkEmailSkippedItem]
+
+
+class BulkEmailQueuedItem(BaseModel):
+    application_id: UUID
+    candidate_name: str
+    message_id: UUID
+    to_email: str
+    status: EmailStatus
+
+
+class BulkEmailSendResponse(BaseModel):
+    queued: list[BulkEmailQueuedItem]
+    failed: list[BulkEmailSkippedItem]

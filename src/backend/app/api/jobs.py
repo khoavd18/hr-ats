@@ -7,6 +7,12 @@ from app.api.cv_files import client_ip
 from app.api.dependencies import DB, Config, CurrentUser
 from app.models.enums import AiLevel, ApplicationStage, CandidateSource, JobStatus
 from app.schemas.core import HiringUnitRead
+from app.schemas.email import (
+    BulkEmailPreviewInput,
+    BulkEmailPreviewResponse,
+    BulkEmailSendInput,
+    BulkEmailSendResponse,
+)
 from app.schemas.jobs import (
     HiringUnitCreate,
     HiringUnitList,
@@ -21,8 +27,8 @@ from app.schemas.jobs import (
 from app.schemas.pipeline import BulkMoveInput, BulkStageResponse, BulkUndoInput, JobPipeline
 from app.schemas.publications import PublicationList, PublicationRead, PublishChannel
 from app.schemas.ranking import ApplicationRanking
+from app.services import email_messages, jobs, pipeline, publications, ranking
 from app.services import export as job_export
-from app.services import jobs, pipeline, publications, ranking
 
 
 def no_store(response: Response) -> None:
@@ -108,6 +114,35 @@ def bulk_move_applications(job_id: UUID, data: BulkMoveInput, session: DB, actor
 @router.post("/jobs/{job_id}/applications/bulk-undo", response_model=BulkStageResponse)
 def bulk_undo_applications(job_id: UUID, data: BulkUndoInput, session: DB, actor: CurrentUser):
     return pipeline.bulk_undo(session, actor, job_id, data)
+
+
+@router.post("/jobs/{job_id}/emails/bulk-preview", response_model=BulkEmailPreviewResponse)
+def bulk_email_preview(
+    job_id: UUID,
+    data: BulkEmailPreviewInput,
+    response: Response,
+    session: DB,
+    actor: CurrentUser,
+    settings: Config,
+):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return email_messages.bulk_preview(session, actor, job_id, data, settings)
+
+
+@router.post(
+    "/jobs/{job_id}/emails/bulk-send", response_model=BulkEmailSendResponse, status_code=202
+)
+def bulk_email_send(
+    job_id: UUID,
+    data: BulkEmailSendInput,
+    request: Request,
+    response: Response,
+    session: DB,
+    actor: CurrentUser,
+    settings: Config,
+):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return email_messages.bulk_send(session, actor, job_id, data, settings, ip=client_ip(request))
 
 
 @router.get("/jobs/{job_id}/export.xlsx")

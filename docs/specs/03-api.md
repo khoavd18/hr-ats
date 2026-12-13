@@ -565,6 +565,9 @@ ASSUMED: mặc định T22 tại câu hỏi #78–#81.
   sent → 409. Khoá hàng chung với worker: huỷ trước SMTP thì không gửi; khi SMTP
   đã được chấp nhận thì không thu hồi thư. Failed có scheduled_for là đang hẹn
   retry; HR được huỷ hoặc bấm Gửi lại để cấp lượt gửi mới.
+- **Mở rộng gửi hàng loạt có xem trước & xác nhận (T57):**
+  - `POST /jobs/{job_id}/emails/bulk-preview` (200, quyền Job `emails.send`, `no-store`, `nosniff`): nhận `{application_ids (1–50, loại trùng), template_id, subject?, body?}`, kiểm `validate_template` (10 biến phẳng T22), render từng hồ sơ thuộc đúng `job_id` mà không tạo bản ghi DB hay gửi thư; trả `{template_id, template_name, template_subject, template_body, ready, skipped}` (hồ sơ ngoài Job trả `NOT_FOUND` không lộ tên).
+  - `POST /jobs/{job_id}/emails/bulk-send` (202, quyền Job `emails.send`, bắt buộc `confirmed: true`): cô lập transaction ngắn từng hồ sơ, commit `EmailMessage(status="queued")` trước khi gọi `send_email_message.apply_async` (dùng chung giới hạn 200/giờ & retry T23), ghi 1 `audit_log` (`email.bulk_confirmed`) chỉ gồm metadata (`template_id`, `queued_count`, `failed_count`, không PII). Trả `{queued, failed}`.
 - GET `/email-messages?application_id=&page=1&page_size=20` (tối đa 100) →
   `{items,total}`, xếp created_at giảm dần/id tăng dần; bỏ message đã soft delete.
   Item: id/application_id/template_id/to_email/subject/body_html/status/sent_at/

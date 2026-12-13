@@ -110,6 +110,23 @@ CASES = [
         "/jobs/{job_id}/applications/bulk-undo",
         body={"application_ids": ["$application_id"]},
     ),
+    Case(
+        "bulk-email-preview",
+        "POST",
+        "/jobs/{job_id}/emails/bulk-preview",
+        body={"application_ids": ["$application_id"], "template_id": "$template_id"},
+    ),
+    Case(
+        "bulk-email-send",
+        "POST",
+        "/jobs/{job_id}/emails/bulk-send",
+        body={
+            "application_ids": ["$application_id"],
+            "template_id": "$template_id",
+            "confirmed": True,
+        },
+        status=202,
+    ),
     Case("export-candidates", "GET", "/jobs/{job_id}/export.xlsx"),
     Case("pipeline", "GET", "/jobs/{job_id}/pipeline"),
     Case("suggestions", "GET", "/jobs/{job_id}/suggestions"),

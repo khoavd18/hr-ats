@@ -1269,6 +1269,35 @@ export const vi = {
   "interviews.resetFilters": "Đặt lại bộ lọc",
   "interviews.pageSummary": "Trang {page} / {totalPages}",
   "interviews.icsError": "Chưa tải được tệp lịch. Vui lòng thử lại.",
+  "bulkEmail.open": "Soạn email hàng loạt",
+  "bulkEmail.title": "Soạn và xem trước email hàng loạt",
+  "bulkEmail.description":
+    "Chọn mẫu email, xem trước nội dung cho từng ứng viên trong {count} hồ sơ đã chọn và xác nhận trước khi xếp hàng gửi.",
+  "bulkEmail.templateLabel": "Mẫu email",
+  "bulkEmail.chooseTemplate": "Chọn mẫu email",
+  "bulkEmail.noTemplates": "Chưa có mẫu email đang hoạt động.",
+  "bulkEmail.subjectLabel": "Tiêu đề mẫu (tuỳ chỉnh cho lô này)",
+  "bulkEmail.bodyLabel": "Nội dung mẫu (tuỳ chỉnh cho lô này)",
+  "bulkEmail.customizeHint":
+    "Nếu chỉnh sửa tiêu đề hoặc nội dung, hãy bấm Xem trước lại trước khi xác nhận gửi.",
+  "bulkEmail.previewButton": "Xem trước cho từng ứng viên",
+  "bulkEmail.previewing": "Đang tạo bản xem trước…",
+  "bulkEmail.summary": "Sẵn sàng gửi: {ready} · Bỏ qua: {skipped}",
+  "bulkEmail.readyTitle": "Ứng viên sẵn sàng nhận email",
+  "bulkEmail.skippedTitle": "Hồ sơ bỏ qua (không gửi)",
+  "bulkEmail.noneReady": "Không có hồ sơ nào đủ điều kiện gửi với mẫu này.",
+  "bulkEmail.recipientLabel": "Người nhận",
+  "bulkEmail.subjectPreviewLabel": "Tiêu đề sẽ gửi",
+  "bulkEmail.calendarAttached": "Tự động đính kèm tệp lịch phỏng vấn (.ics) mới nhất.",
+  "bulkEmail.sendButton": "Gửi {count} email…",
+  "bulkEmail.confirmTitle": "Xác nhận gửi email hàng loạt",
+  "bulkEmail.confirmDescription":
+    "Hệ thống sẽ xếp hàng gửi {count} email theo giới hạn hộp thư. Sau khi gửi không thể thu hồi.",
+  "bulkEmail.confirmAction": "Xác nhận gửi",
+  "bulkEmail.sentAll": "Đã xếp hàng gửi {count} email.",
+  "bulkEmail.sentPartial": "Đã xếp hàng gửi {queued} email; {failed} hồ sơ chưa gửi được.",
+  "bulkEmail.sentNone": "Chưa xếp hàng được email nào. Vui lòng kiểm tra lại hồ sơ.",
+  "bulkEmail.error": "Chưa thể xử lý email hàng loạt. Vui lòng thử lại.",
 } as const;
 
 export type TranslationKey = keyof typeof vi;
