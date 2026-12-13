@@ -2,11 +2,14 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { QueryFeedback } from "@/components/query-feedback";
 import { AiLevelBadge } from "@/components/ai-level-badge";
 import { AiCounts } from "@/components/ai-counts";
+import { BulkStageBar } from "@/components/bulk-stage-bar";
 import { CvUpload } from "@/components/cv-upload";
 import { JobPublicationsCard } from "@/components/job-publications-card";
 import { CandidateProfile } from "@/components/candidate-profile";
@@ -32,19 +35,31 @@ import {
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import type { Job } from "@/lib/job-types";
-import { aiLevels, stages, type Ranking, type RankedApplication } from "@/lib/ranking-types";
+import {
+  aiLevels,
+  candidateSources,
+  stages,
+  type Ranking,
+  type RankedApplication,
+} from "@/lib/ranking-types";
 import { t } from "@/i18n/vi";
 
 export function JobDetail({ jobId }: { jobId: string }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("candidates");
   const [pipelineVisited, setPipelineVisited] = useState(false);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
   const [level, setLevel] = useState("");
   const [stage, setStage] = useState("");
+  const [source, setSource] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selected, setSelected] = useState<RankedApplication | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
+  const [cloning, setCloning] = useState(false);
+  const [cloneError, setCloneError] = useState(false);
   const drawerTrigger = useRef<HTMLButtonElement | null>(null);
   const job = useQuery({
     queryKey: ["job", jobId],
@@ -52,24 +67,43 @@ export function JobDetail({ jobId }: { jobId: string }) {
     retry: false,
   });
   const ranking = useQuery({
-    queryKey: ["job-ranking", jobId, page, q, level, stage],
+    queryKey: ["job-ranking", jobId, page, q, level, stage, source],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ page: String(page), page_size: "20", q });
       if (level) params.set("ai_level", level);
       if (stage) params.set("stage", stage);
+      if (source) params.set("source", source);
       return api<Ranking>(`/jobs/${jobId}/applications?${params}`, { signal });
     },
     enabled: !!job.data && !job.isError,
     retry: false,
     refetchInterval: (query) => (query.state.error ? false : 3000),
   });
+  async function cloneJob() {
+    if (!job.data || cloning) return;
+    setCloning(true);
+    setCloneError(false);
+    try {
+      const created = await api<Job>(`/jobs/${jobId}/clone`, { method: "POST" });
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      toast.success(t("jobs.cloned"));
+      router.push(`/jobs/${created.id}/edit`);
+    } catch {
+      setCloneError(true);
+    } finally {
+      setCloning(false);
+    }
+  }
   async function exportExcel() {
     if (!job.data || exporting) return;
     if (!window.confirm(t("ranking.exportWarning"))) return;
     setExporting(true);
     setExportError(false);
     try {
-      const blob = await api<Blob>(`/jobs/${jobId}/export.xlsx`, { responseType: "blob" });
+      const path = source
+        ? `/jobs/${jobId}/export.xlsx?source=${encodeURIComponent(source)}`
+        : `/jobs/${jobId}/export.xlsx`;
+      const blob = await api<Blob>(path, { responseType: "blob" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       const slug =
@@ -113,11 +147,21 @@ export function JobDetail({ jobId }: { jobId: string }) {
             title={job.data.title}
             description={`${job.data.hiring_unit_name} · ${job.data.owner_name}`}
             action={
-              <Button asChild variant="outline">
-                <Link href={`/jobs/${jobId}/edit`}>{t("jobs.edit")}</Link>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" disabled={cloning} onClick={() => void cloneJob()}>
+                  {cloning ? t("jobs.cloning") : t("jobs.clone")}
+                </Button>
+                <Button asChild variant="outline">
+                  <Link href={`/jobs/${jobId}/edit`}>{t("jobs.edit")}</Link>
+                </Button>
+              </div>
             }
           />
+          {cloneError && (
+            <p role="alert" className="text-sm text-destructive">
+              {t("jobs.cloneError")}
+            </p>
+          )}
           <p className="space-x-2 rounded-lg border bg-card p-4">
             <span>{t("jobs.inboundCode")}</span>
             <code className="select-all font-semibold">
@@ -156,6 +200,7 @@ export function JobDetail({ jobId }: { jobId: string }) {
                     maxLength={200}
                     onChange={(event) => {
                       setQ(event.target.value);
+                      setSelectedIds([]);
                       setPage(1);
                     }}
                   />
@@ -170,6 +215,7 @@ export function JobDetail({ jobId }: { jobId: string }) {
                     value={level}
                     onChange={(event) => {
                       setLevel(event.target.value);
+                      setSelectedIds([]);
                       setPage(1);
                     }}
                   >
@@ -191,6 +237,7 @@ export function JobDetail({ jobId }: { jobId: string }) {
                     value={stage}
                     onChange={(event) => {
                       setStage(event.target.value);
+                      setSelectedIds([]);
                       setPage(1);
                     }}
                   >
@@ -202,7 +249,34 @@ export function JobDetail({ jobId }: { jobId: string }) {
                     ))}
                   </select>
                 </div>
+                <div className="space-y-2">
+                  <label className="block" htmlFor="candidate-source">
+                    {t("bank.source")}
+                  </label>
+                  <select
+                    id="candidate-source"
+                    className="h-10 rounded-md border bg-background px-3"
+                    value={source}
+                    onChange={(event) => {
+                      setSource(event.target.value);
+                      setSelectedIds([]);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">{t("bank.allSources")}</option>
+                    {candidateSources.map((value) => (
+                      <option key={value} value={value}>
+                        {t(`bank.source.${value}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+              <BulkStageBar
+                jobId={jobId}
+                selectedIds={selectedIds}
+                onClear={() => setSelectedIds([])}
+              />
               <QueryFeedback
                 pending={ranking.isPending}
                 error={ranking.error}
@@ -216,7 +290,29 @@ export function JobDetail({ jobId }: { jobId: string }) {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          {(["name", "level", "skills", "years", "stage", "received"] as const).map(
+                          <TableHead>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 rounded border-input"
+                                aria-label={t("bulk.selectAll")}
+                                disabled={ranking.data.items.length === 0}
+                                checked={
+                                  ranking.data.items.length > 0 &&
+                                  ranking.data.items.every((item) => selectedIds.includes(item.id))
+                                }
+                                onChange={(event) => {
+                                  if (event.target.checked) {
+                                    setSelectedIds(ranking.data.items.map((item) => item.id));
+                                  } else {
+                                    setSelectedIds([]);
+                                  }
+                                }}
+                              />
+                              <span>{t("ranking.name")}</span>
+                            </div>
+                          </TableHead>
+                          {(["level", "skills", "years", "stage", "received"] as const).map(
                             (key) => (
                               <TableHead key={key}>{t(`ranking.${key}`)}</TableHead>
                             ),
@@ -228,77 +324,114 @@ export function JobDetail({ jobId }: { jobId: string }) {
                           <TableRow>
                             <TableCell colSpan={6} className="py-10 text-center">
                               <p>
-                                {t(q || stage || level ? "ranking.noMatches" : "ranking.empty")}
+                                {t(
+                                  q || stage || level || source
+                                    ? "ranking.noMatches"
+                                    : "ranking.empty",
+                                )}
                               </p>
                               <p className="mt-2 text-sm text-muted-foreground">
                                 {t(
-                                  q || stage || level ? "ranking.filterHint" : "ranking.emptyHint",
+                                  q || stage || level || source
+                                    ? "ranking.filterHint"
+                                    : "ranking.emptyHint",
                                 )}
                               </p>
                             </TableCell>
                           </TableRow>
                         )}
-                        {ranking.data.items.map((row) => (
-                          <TableRow
-                            key={row.id}
-                            className="cursor-pointer"
-                            onClick={(event) => {
-                              drawerTrigger.current = event.currentTarget.querySelector("button");
-                              setSelected(row);
-                            }}
-                          >
-                            <TableCell
-                              className="max-w-52 truncate font-medium"
-                              title={row.candidate_name}
+                        {ranking.data.items.map((row) => {
+                          const checked = selectedIds.includes(row.id);
+                          return (
+                            <TableRow
+                              key={row.id}
+                              className="cursor-pointer"
+                              onClick={(event) => {
+                                drawerTrigger.current = event.currentTarget.querySelector("button");
+                                setSelected(row);
+                              }}
                             >
-                              <button
-                                className="text-left text-primary underline-offset-4 hover:underline focus-visible:underline"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  drawerTrigger.current = event.currentTarget;
-                                  setSelected(row);
-                                }}
+                              <TableCell
+                                className="max-w-60 font-medium"
+                                title={row.candidate_name}
                               >
-                                {row.candidate_name}
-                              </button>
-                            </TableCell>
-                            <TableCell>
-                              {row.ai_status === "done" && row.ai_level ? (
-                                <AiLevelBadge level={row.ai_level} />
-                              ) : (
-                                <span
-                                  className={
-                                    row.ai_status === "failed"
-                                      ? "text-destructive"
-                                      : "text-muted-foreground"
-                                  }
-                                >
-                                  {t(
-                                    row.ai_status === "failed"
-                                      ? "ranking.aiFailed"
-                                      : "upload.scoring",
-                                  )}
-                                </span>
-                              )}
-                            </TableCell>
-                            <TableCell className="max-w-52 truncate" title={row.skills.join(", ")}>
-                              {row.skills.slice(0, 4).join(", ") || t("ranking.unknown")}
-                            </TableCell>
-                            <TableCell>
-                              {row.years_experience === null
-                                ? t("ranking.unknown")
-                                : new Intl.NumberFormat("vi-VN").format(
-                                    Number(row.years_experience),
-                                  )}
-                            </TableCell>
-                            <TableCell>{t(`stage.${row.stage}`)}</TableCell>
-                            <TableCell>
-                              {new Intl.DateTimeFormat("vi-VN", {
-                                timeZone: "Asia/Ho_Chi_Minh",
-                              }).format(new Date(row.created_at))}
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    className="h-4 w-4 shrink-0 rounded border-input"
+                                    aria-label={`${t("bulk.selectOne")} ${row.candidate_name}`}
+                                    checked={checked}
+                                    onClick={(event) => event.stopPropagation()}
+                                    onChange={(event) => {
+                                      setSelectedIds((prev) =>
+                                        event.target.checked
+                                          ? prev.includes(row.id)
+                                            ? prev
+                                            : [...prev, row.id]
+                                          : prev.filter((id) => id !== row.id),
+                                      );
+                                    }}
+                                  />
+                                  <div className="min-w-0">
+                                    <button
+                                      className="block max-w-48 truncate text-left text-primary underline-offset-4 hover:underline focus-visible:underline"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        drawerTrigger.current = event.currentTarget;
+                                        setSelected(row);
+                                      }}
+                                    >
+                                      {row.candidate_name}
+                                    </button>
+                                    {row.source && (
+                                      <span className="block text-xs font-normal text-muted-foreground">
+                                        {t(`bank.source.${row.source}`)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                {row.ai_status === "done" && row.ai_level ? (
+                                  <AiLevelBadge level={row.ai_level} />
+                                ) : (
+                                  <span
+                                    className={
+                                      row.ai_status === "failed"
+                                        ? "text-destructive"
+                                        : "text-muted-foreground"
+                                    }
+                                  >
+                                    {t(
+                                      row.ai_status === "failed"
+                                        ? "ranking.aiFailed"
+                                        : "upload.scoring",
+                                    )}
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell
+                                className="max-w-52 truncate"
+                                title={row.skills.join(", ")}
+                              >
+                                {row.skills.slice(0, 4).join(", ") || t("ranking.unknown")}
+                              </TableCell>
+                              <TableCell>
+                                {row.years_experience === null
+                                  ? t("ranking.unknown")
+                                  : new Intl.NumberFormat("vi-VN").format(
+                                      Number(row.years_experience),
+                                    )}
+                              </TableCell>
+                              <TableCell>{t(`stage.${row.stage}`)}</TableCell>
+                              <TableCell>
+                                {new Intl.DateTimeFormat("vi-VN", {
+                                  timeZone: "Asia/Ho_Chi_Minh",
+                                }).format(new Date(row.created_at))}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   </div>
@@ -310,14 +443,20 @@ export function JobDetail({ jobId }: { jobId: string }) {
                     <Button
                       variant="outline"
                       disabled={page === 1}
-                      onClick={() => setPage(page - 1)}
+                      onClick={() => {
+                        setSelectedIds([]);
+                        setPage(page - 1);
+                      }}
                     >
                       {t("users.previous")}
                     </Button>
                     <Button
                       variant="outline"
                       disabled={page * 20 >= ranking.data.total}
-                      onClick={() => setPage(page + 1)}
+                      onClick={() => {
+                        setSelectedIds([]);
+                        setPage(page + 1);
+                      }}
                     >
                       {t("users.next")}
                     </Button>

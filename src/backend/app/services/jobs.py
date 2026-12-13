@@ -27,6 +27,7 @@ from app.schemas.jobs import (
     JobPatch,
     JobResponse,
 )
+from app.services.audit import record_audit
 from app.services.embeddings import embed_job
 from app.services.ranking import counts_for_jobs
 
@@ -276,3 +277,79 @@ def replace_members(
     _replace_members(session, job, user_ids)
     session.commit()
     return response(session, job)
+
+
+def clone_job(
+    session: Session,
+    actor: User,
+    job_id: UUID,
+    settings: Settings,
+    *,
+    ip: str | None = None,
+) -> JobResponse:
+    authorize(actor, "jobs.create")
+    source = get_job(session, actor, job_id)
+    unit = session.get(HiringUnit, source.hiring_unit_id)
+    if unit is None or not unit.is_active:
+        raise AppError("INVALID_HIRING_UNIT", "Hãy chọn đơn vị tuyển đang hoạt động.", 422)
+    if actor.role == UserRole.recruiter:
+        owner_id = actor.id
+    else:
+        source_owner = session.get(User, source.owner_id)
+        owner_id = (
+            source.owner_id if source_owner is not None and source_owner.is_active else actor.id
+        )
+    suffix = " (Bản sao)"
+    base = source.title.strip()
+    if len(base) + len(suffix) > 200:
+        base = base[: 200 - len(suffix)].rstrip()
+    cloned = Job(
+        title=f"{base}{suffix}",
+        hiring_unit_id=source.hiring_unit_id,
+        owner_id=owner_id,
+        status=JobStatus.draft,
+        description=source.description,
+        must_have=list(source.must_have or []),
+        nice_to_have=list(source.nice_to_have or []),
+        location=source.location,
+        employment_type=source.employment_type,
+        salary_min=source.salary_min,
+        salary_max=source.salary_max,
+        headcount=source.headcount,
+        deadline=None,
+        opened_at=None,
+        closed_at=None,
+    )
+    active_members = list(
+        session.scalars(
+            select(JobMember.user_id)
+            .join(User, User.id == JobMember.user_id)
+            .where(JobMember.job_id == source.id, User.is_active.is_(True))
+            .order_by(JobMember.user_id)
+        )
+    )
+    session.add(cloned)
+    try:
+        embed_job(cloned, settings=settings)
+        session.flush()
+        if active_members:
+            session.add_all(JobMember(job_id=cloned.id, user_id=uid) for uid in active_members)
+        record_audit(
+            session,
+            actor_id=actor.id,
+            action="job.cloned",
+            entity="job",
+            entity_id=cloned.id,
+            ip=ip,
+            details={"source_job_id": str(source.id)},
+        )
+        session.commit()
+    except EmbeddingError:
+        session.rollback()
+        raise AppError(
+            "EMBEDDING_UNAVAILABLE", "Chưa thể lưu việc tuyển dụng. Vui lòng thử lại.", 503
+        ) from None
+    except Exception:
+        session.rollback()
+        raise
+    return response(session, cloned)

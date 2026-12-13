@@ -12,6 +12,8 @@ export const stages = [
   "withdrawn",
 ] as const;
 export type Stage = (typeof stages)[number];
+export const candidateSources = ["upload", "email", "form", "import"] as const;
+export type CandidateSource = (typeof candidateSources)[number];
 export type ProcessingStatus = "pending" | "running" | "done" | "failed";
 export type AiCounts = Record<AiLevel | "pending" | "running" | "failed", number>;
 export type RankedApplication = {
@@ -24,6 +26,11 @@ export type RankedApplication = {
   created_at: string;
   ai_status: ProcessingStatus;
   ai_level: AiLevel | null;
+  source?: CandidateSource;
+};
+export type BulkStageResponse = {
+  succeeded: { application_id: string; from_stage: Stage; to_stage: Stage }[];
+  failed: { application_id: string; code: string }[];
 };
 export type Ranking = { items: RankedApplication[]; total: number; ai_counts: AiCounts };
 export type CvFile = {

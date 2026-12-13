@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.cv_files import client_ip
 from app.api.dependencies import DB, Config, CurrentUser
-from app.models.enums import AiLevel, ApplicationStage, JobStatus
+from app.models.enums import AiLevel, ApplicationStage, CandidateSource, JobStatus
 from app.schemas.core import HiringUnitRead
 from app.schemas.jobs import (
     HiringUnitCreate,
@@ -18,7 +18,7 @@ from app.schemas.jobs import (
     JobPatch,
     JobResponse,
 )
-from app.schemas.pipeline import JobPipeline
+from app.schemas.pipeline import BulkMoveInput, BulkStageResponse, BulkUndoInput, JobPipeline
 from app.schemas.publications import PublicationList, PublicationRead, PublishChannel
 from app.schemas.ranking import ApplicationRanking
 from app.services import export as job_export
@@ -77,6 +77,11 @@ def get_job(job_id: UUID, session: DB, actor: CurrentUser):
     return jobs.response(session, jobs.get_job(session, actor, job_id))
 
 
+@router.post("/jobs/{job_id}/clone", response_model=JobResponse, status_code=201)
+def clone_job(job_id: UUID, request: Request, session: DB, actor: CurrentUser, settings: Config):
+    return jobs.clone_job(session, actor, job_id, settings, ip=client_ip(request))
+
+
 @router.get("/jobs/{job_id}/applications", response_model=ApplicationRanking)
 def list_applications(
     job_id: UUID,
@@ -86,17 +91,36 @@ def list_applications(
     page_size: PageSize = 20,
     stage: ApplicationStage | None = None,
     ai_level: AiLevel | None = None,
+    source: CandidateSource | None = None,
     q: Annotated[str, Query(max_length=200)] = "",
     sort: Literal["ai_score", "created_at"] = "ai_score",
 ):
     return ranking.list_applications(
-        session, actor, job_id, page, page_size, stage, ai_level, q, sort
+        session, actor, job_id, page, page_size, stage, ai_level, q, sort, source=source
     )
 
 
+@router.post("/jobs/{job_id}/applications/bulk-move", response_model=BulkStageResponse)
+def bulk_move_applications(job_id: UUID, data: BulkMoveInput, session: DB, actor: CurrentUser):
+    return pipeline.bulk_move(session, actor, job_id, data)
+
+
+@router.post("/jobs/{job_id}/applications/bulk-undo", response_model=BulkStageResponse)
+def bulk_undo_applications(job_id: UUID, data: BulkUndoInput, session: DB, actor: CurrentUser):
+    return pipeline.bulk_undo(session, actor, job_id, data)
+
+
 @router.get("/jobs/{job_id}/export.xlsx")
-def export_ranking(job_id: UUID, request: Request, session: DB, actor: CurrentUser):
-    content, filename = job_export.export_job(session, actor, job_id, client_ip(request))
+def export_ranking(
+    job_id: UUID,
+    request: Request,
+    session: DB,
+    actor: CurrentUser,
+    source: CandidateSource | None = None,
+):
+    content, filename = job_export.export_job(
+        session, actor, job_id, client_ip(request), source=source
+    )
     return Response(
         content=content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.models.enums import AiLevel, ApplicationStage, ProcessingStatus
+from app.models.enums import AiLevel, ApplicationStage, CandidateSource, ProcessingStatus
 
 
 class AiCounts(BaseModel):
@@ -29,6 +29,7 @@ class RankedApplication(BaseModel):
     created_at: datetime
     ai_status: ProcessingStatus
     ai_level: AiLevel | None
+    source: CandidateSource = CandidateSource.upload
 
 
 class ApplicationRanking(BaseModel):

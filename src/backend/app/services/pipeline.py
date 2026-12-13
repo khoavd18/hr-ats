@@ -16,6 +16,11 @@ from app.models.enums import ActivityType, ApplicationStage
 from app.models.users import User, UserRole
 from app.schemas.core import ApplicationRead
 from app.schemas.pipeline import (
+    BulkMoveInput,
+    BulkStageFailure,
+    BulkStageItem,
+    BulkStageResponse,
+    BulkUndoInput,
     JobPipeline,
     MoveInput,
     PipelineCard,
@@ -224,3 +229,116 @@ def for_job(session: Session, actor: User, job_id: UUID) -> JobPipeline:
         columns[card.stage].items.append(card)
         columns[card.stage].total += 1
     return JobPipeline(columns=list(columns.values()), total=len(rows))
+
+
+def _locked_job_application(
+    session: Session, actor: User, job_id: UUID, application_id: UUID
+) -> Application:
+    application = application_for_update(session, application_id)
+    if application is None or application.job_id != job_id:
+        raise AppError("NOT_FOUND", "Không tìm thấy hồ sơ ứng tuyển.", 404)
+    authorize(actor, "applications.move", application, session=session)
+    eligible_candidate(session, application.candidate_id)
+    return application
+
+
+def _undo_locked(
+    session: Session, actor: User, application: Application
+) -> tuple[ApplicationStage, ApplicationStage]:
+    event = session.scalar(
+        select(StageEvent)
+        .where(
+            StageEvent.application_id == application.id,
+            StageEvent.deleted_at.is_(None),
+        )
+        .order_by(StageEvent.occurred_at.desc(), StageEvent.created_at.desc(), StageEvent.id)
+        .limit(1)
+    )
+    if (
+        event is None
+        or event.from_stage is None
+        or event.to_stage != application.stage
+        or not can_move(event.from_stage, event.to_stage)
+    ):
+        raise AppError("UNDO_NOT_AVAILABLE", "Không có lần đổi bước nào để hoàn tác.", 409)
+    is_undo = session.scalar(
+        select(Activity.id)
+        .where(
+            Activity.application_id == application.id,
+            Activity.type == ActivityType.stage_changed,
+            Activity.payload["stage_event_id"].astext == str(event.id),
+            Activity.payload["undo_of"].astext.is_not(None),
+        )
+        .limit(1)
+    )
+    if is_undo is not None:
+        raise AppError("UNDO_NOT_AVAILABLE", "Lần đổi bước này đã được hoàn tác.", 409)
+    if actor.id != event.actor_id and actor.role not in {UserRole.admin, UserRole.lead}:
+        raise AppError("UNDO_FORBIDDEN", "Bạn chỉ có thể hoàn tác lần đổi bước của mình.", 403)
+    now = datetime.now(UTC)
+    if not timedelta(0) <= now - event.occurred_at <= timedelta(hours=24):
+        raise AppError("UNDO_EXPIRED", "Chỉ có thể hoàn tác trong vòng 24 giờ.", 409)
+    previous = application.stage
+    _change(session, application, event.from_stage, actor, now, undo_of=event.id)
+    return previous, event.from_stage
+
+
+def bulk_move(
+    session: Session, actor: User, job_id: UUID, data: BulkMoveInput
+) -> BulkStageResponse:
+    job = accessible_job(session, actor, job_id)
+    authorize(actor, "applications.move", job, session=session)
+    succeeded: list[BulkStageItem] = []
+    failed: list[BulkStageFailure] = []
+    unique_ids = list(dict.fromkeys(data.application_ids))
+    # Commit each application in its own short transaction to match single-move locking
+    # (Candidate -> Application) and prevent multi-candidate deadlocks with merge/purge.
+    for app_id in unique_ids:
+        try:
+            with session.begin_nested():
+                application = _locked_job_application(session, actor, job_id, app_id)
+                if not can_move(application.stage, data.to_stage):
+                    raise AppError(
+                        "INVALID_STAGE_TRANSITION", "Không thể chuyển sang bước này.", 409
+                    )
+                previous = application.stage
+                _change(
+                    session,
+                    application,
+                    data.to_stage,
+                    actor,
+                    datetime.now(UTC),
+                    note=data.note,
+                    rejected_reason=data.rejected_reason,
+                )
+            session.commit()
+            succeeded.append(
+                BulkStageItem(application_id=app_id, from_stage=previous, to_stage=data.to_stage)
+            )
+        except AppError as exc:
+            session.rollback()
+            failed.append(BulkStageFailure(application_id=app_id, code=exc.code))
+    return BulkStageResponse(succeeded=succeeded, failed=failed)
+
+
+def bulk_undo(
+    session: Session, actor: User, job_id: UUID, data: BulkUndoInput
+) -> BulkStageResponse:
+    job = accessible_job(session, actor, job_id)
+    authorize(actor, "applications.move", job, session=session)
+    succeeded: list[BulkStageItem] = []
+    failed: list[BulkStageFailure] = []
+    unique_ids = list(dict.fromkeys(data.application_ids))
+    for app_id in unique_ids:
+        try:
+            with session.begin_nested():
+                application = _locked_job_application(session, actor, job_id, app_id)
+                previous, restored = _undo_locked(session, actor, application)
+            session.commit()
+            succeeded.append(
+                BulkStageItem(application_id=app_id, from_stage=previous, to_stage=restored)
+            )
+        except AppError as exc:
+            session.rollback()
+            failed.append(BulkStageFailure(application_id=app_id, code=exc.code))
+    return BulkStageResponse(succeeded=succeeded, failed=failed)
