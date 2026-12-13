@@ -116,6 +116,8 @@ def _eval_cv_label(
     label: CVLabel,
     cv_path: Path,
     client: Any,
+    *,
+    version: int = 1,
 ) -> dict:
     """Extract, redact, parse one CV and compare against its label."""
     try:
@@ -127,7 +129,7 @@ def _eval_cv_label(
         )
         result = extract_text(data, mime)
         text, _, _ = redact_contacts(result.text)
-        parsed = parse_cv(text, client=client)
+        parsed = parse_cv(text, client=client, version=version)
         p = parsed.parsed
 
         name_match = _exact(_norm(p.full_name), _norm(label.full_name))
@@ -298,7 +300,7 @@ def main(argv: list[str] | None = None) -> None:
             if not cv_path.exists():
                 results.append({"id": label.id, "ok": False, "error": "file missing"})
                 continue
-            results.append(_eval_cv_label(label, cv_path, client))
+            results.append(_eval_cv_label(label, cv_path, client, version=version))
         data_source = "synthetic"
     elif args.data.startswith("dir:"):
         data_dir = Path(args.data[4:])

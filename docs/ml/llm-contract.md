@@ -76,3 +76,35 @@ uv run python -m hr_ats_ai.eval.run_score_eval --provider anthropic --model clau
 
 Báo cáo sinh ra tại `src/ai/var/reports/<ngày>-<loại>-<model>-v<version>.md`.
 Chạy trong CI trước mỗi lần deploy với `--provider fake --data synthetic`.
+
+## So sánh đa mô hình & tập phản hồi HR đã ẩn danh (T55)
+
+1. **Xuất tập phản hồi HR đã ẩn danh (chỉ chạy CLI quản trị, lưu ngoài Git tại `src/ai/var/golden/`):**
+   - Chỉ lấy hồ sơ đang hoạt động, **bắt buộc có `consent_at`**, có phản hồi `AiFeedback` đồng thuận không mâu thuẫn, chạy lại chốt chặn `prepare_cv_for_ai` (fail-closed với CCCD/MST/BHXH/sức khoẻ/ngân hàng), che email/SĐT trong JD, ẩn danh mã bằng HMAC (`case_*`, `job_*`), loại bỏ mọi comment tự do / lý do từ chối tự do / danh tính, và tự tách xác định thành `golden-eval.jsonl` (80%) + `golden-holdout.jsonl` (20%).
+   - Vẫn cần đối xử như dữ liệu sản phẩm nhạy cảm theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP; tuyệt đối không commit vào Git và không đưa mẫu trong tập `holdout` vào prompt.
+
+```bash
+# Xuất tập golden từ phản hồi HR đã có đồng ý (chạy trong src/backend/)
+uv run python -m app.scripts.export_golden_dataset --out-dir ../ai/var/golden --min-votes 1 --holdout-ratio 0.2
+
+# Chấm 1 mô hình trên tập golden JSONL
+uv run python -m hr_ats_ai.eval.run_score_eval --provider fake --data golden:../ai/var/golden/golden-eval.jsonl
+
+# So sánh nhiều mô hình (OpenAI / Anthropic / Ollama local) kèm độ trễ P95, chi phí USD/CV & thắng/thua theo cặp
+uv run python -m hr_ats_ai.eval.run_compare_eval \
+  --spec openai/gpt-4o-mini@v1 \
+  --spec anthropic/claude-sonnet-4-5@v1 \
+  --spec ollama/qwen2.5:7b@v1 \
+  --pricing openai/gpt-4o-mini=0.15,0.60 \
+  --pricing anthropic/claude-sonnet-4-5=3.0,15.0 \
+  --data golden:../ai/var/golden/golden-eval.jsonl \
+  --repeats 1
+
+# Cổng chống hồi quy tuỳ chọn so với báo cáo JSON mốc (ngưỡng giảm do team quyết định, không tự bịa mặc định)
+uv run python -m hr_ats_ai.eval.run_compare_eval \
+  --spec fake --data synthetic --limit 10 \
+  --baseline ../ai/var/reports/<ngay>-compare-synthetic.json \
+  --max-kappa-drop 0.05
+```
+
+Báo cáo so sánh sinh ra đồng thời dạng `.md` và `.json` trong `src/ai/var/reports/`. Ngưỡng chấp nhận chính thức vẫn giữ `UNKNOWN` cho đến khi team HR & kỹ thuật phê duyệt.

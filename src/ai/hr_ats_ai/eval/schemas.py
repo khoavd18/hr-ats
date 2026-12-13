@@ -82,3 +82,43 @@ class JobDataset(FixtureModel):
         if len(job_ids) != 5 or any(set(row) != job_ids for row in self.expected_level.values()):
             raise ValueError("Expected levels must cover each unique Job")
         return self
+
+
+class GoldenFeedbackSummary(FixtureModel):
+    """Aggregate HR feedback metadata without free-text comments or user identities."""
+
+    total_votes: Annotated[int, Field(ge=1)]
+    agree_count: Annotated[int, Field(ge=0)]
+    disagree_count: Annotated[int, Field(ge=0)]
+    stage: Annotated[str, Field(min_length=1, max_length=32)]
+    rejected_reason_code: Annotated[str, Field(min_length=1, max_length=32)] | None = None
+
+    @model_validator(mode="after")
+    def consistent_votes(self) -> "GoldenFeedbackSummary":
+        if self.agree_count + self.disagree_count != self.total_votes:
+            raise ValueError("agree_count + disagree_count must equal total_votes")
+        return self
+
+
+class GoldenEvalCase(FixtureModel):
+    """Anonymized, consent-backed HR feedback case for offline scoring evaluation.
+
+    Never stores candidate names, contact details, raw CV files, free-text HR comments,
+    or raw database UUIDs.
+    """
+
+    schema_version: Literal[1] = 1
+    case_id: Annotated[str, Field(pattern=r"^case_[0-9a-f]{12}$")]
+    split: Literal["eval", "holdout"]
+    job_ref: Annotated[str, Field(pattern=r"^job_[0-9a-f]{12}$")]
+    job_title: Text
+    job_description: Text
+    must_have: Annotated[list[Text], Field(min_length=1)]
+    nice_to_have: list[Text] = Field(default_factory=list)
+    anonymized_cv_text: Text
+    expected_level: Level
+    feedback: GoldenFeedbackSummary
+    baseline_ai_level: Level | None = None
+    baseline_ai_score: Annotated[int, Field(ge=0, le=100)] | None = None
+    baseline_ai_model: Annotated[str, Field(max_length=200)] | None = None
+    baseline_ai_prompt_version: Annotated[str, Field(max_length=100)] | None = None
