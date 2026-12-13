@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api, ApiError } from "@/lib/api";
+import { auditActionLabels } from "@/lib/audit-actions";
 import {
   privacyTime,
   type AuditEntry,
@@ -25,18 +26,9 @@ import {
   type PrivacyList,
   type RetentionCandidate,
 } from "@/lib/privacy-types";
-import { t, type TranslationKey } from "@/i18n/vi";
+import { t } from "@/i18n/vi";
 
-const actions: Record<string, TranslationKey> = {
-  "candidate.purge": "privacy.action.purge",
-  "candidate.consent": "privacy.action.consent",
-  "candidate.retention_extend": "privacy.action.extend",
-  "data_request.create": "privacy.action.request",
-  "candidate.export": "privacy.action.export",
-  view: "privacy.action.view",
-  download: "privacy.action.download",
-  "user.role_change": "privacy.action.role",
-};
+const actions = auditActionLabels;
 
 function Pages({
   page,

@@ -281,3 +281,72 @@ def export_sources_report(
     output = BytesIO()
     workbook.save(output)
     return output.getvalue(), f"nguon-email-cv-{period.from_date}-{period.to_date}.xlsx"
+
+
+UNIT_KIND_LABELS = {
+    "client": "Khách hàng",
+    "department": "Phòng ban nội bộ",
+}
+
+
+def export_hiring_units_report(
+    session: Session, actor: User, params: ReportInput
+) -> tuple[bytes, str]:
+    report = service.hiring_units(session, actor, params)
+    period = report.period
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    _sheet(
+        workbook,
+        "Thông tin",
+        ["Mục", "Giá trị"],
+        [
+            ["Định nghĩa báo cáo", "Bản nháp — chưa được duyệt"],
+            ["Từ ngày (bao gồm)", period.from_date.isoformat()],
+            ["Đến ngày (không bao gồm)", period.to_date.isoformat()],
+            ["Múi giờ", period.timezone],
+            ["Thời điểm truy vấn", period.as_of.astimezone(queries.VIETNAM).isoformat()],
+            ["Người phụ trách", str(period.recruiter_id) if period.recruiter_id else "Tất cả"],
+            ["Job", str(period.job_id) if period.job_id else "Tất cả"],
+            ["Đơn vị tuyển", str(period.hiring_unit_id) if period.hiring_unit_id else "Tất cả"],
+            ["Số đơn vị tuyển", len(report.items)],
+        ],
+    )
+    _sheet(
+        workbook,
+        "Hiệu suất đơn vị tuyển",
+        [
+            "Đơn vị tuyển",
+            "Phân loại",
+            "Trạng thái",
+            "Job đang mở",
+            "Tổng Job",
+            "CV mới",
+            "Gửi đơn vị",
+            "Phỏng vấn",
+            "Offer",
+            "Nhận việc",
+            "Tỉ lệ PV → Offer",
+            "Doanh thu phí (đồng)",
+        ],
+        [
+            [
+                item.hiring_unit_name,
+                UNIT_KIND_LABELS.get(item.kind.value, item.kind.value),
+                "Đang hoạt động" if item.is_active else "Ngừng hoạt động",
+                item.open_jobs,
+                item.total_jobs,
+                item.new_cvs,
+                item.submitted,
+                item.interviews,
+                item.offers,
+                item.placements,
+                item.interview_to_offer_rate,
+                item.placement_revenue.amount,
+            ]
+            for item in report.items
+        ],
+    )
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue(), f"don-vi-tuyen-{period.from_date}-{period.to_date}.xlsx"

@@ -23,6 +23,7 @@ from app.models import (
     AiFeedback,
     Application,
     CvFile,
+    HiringUnit,
     InboundEmail,
     Interview,
     Job,
@@ -38,6 +39,7 @@ from app.schemas.reports import (
     AgreementMetric,
     DailyCVs,
     FunnelStage,
+    HiringUnitMetrics,
     InboundSourceBucket,
     InterviewMetric,
     MedianMetric,
@@ -598,3 +600,166 @@ def inbound_sources(
         for channel in INBOUND_CHANNELS
     ]
     return total_processed, total_ignored, items
+
+
+def hiring_units_breakdown(
+    session: Session, start: datetime, end: datetime, filters: Filters
+) -> list[HiringUnitMetrics]:
+    """Draft hiring performance grouped by HiringUnit using the same T26 KPI rules."""
+    job_query = _scope(
+        select(
+            Job.hiring_unit_id,
+            func.count(Job.id).label("total_jobs"),
+            func.count(Job.id).filter(Job.status == JobStatus.open).label("open_jobs"),
+        ).select_from(Job),
+        Job.owner_id,
+        Job.id,
+        filters,
+    ).group_by(Job.hiring_unit_id)
+    job_rows = session.execute(job_query).all()
+    jobs_by_unit: dict[UUID, tuple[int, int]] = {
+        row[0]: (int(row[1] or 0), int(row[2] or 0)) for row in job_rows
+    }
+
+    cv_owner = func.coalesce(CvFile.uploaded_by, Job.owner_id)
+    cv_query = _scope(
+        select(Job.hiring_unit_id, func.count(CvFile.id))
+        .select_from(CvFile)
+        .join(Job, Job.id == CvFile.job_id),
+        cv_owner,
+        CvFile.job_id,
+        filters,
+    ).where(CvFile.deleted_at.is_(None), _period(CvFile.created_at, start, end))
+    cvs_by_unit: dict[UUID, int] = {
+        row[0]: int(row[1] or 0)
+        for row in session.execute(cv_query.group_by(Job.hiring_unit_id)).all()
+    }
+
+    submitted_query = (
+        _application_query(StageEvent, filters)
+        .join(Job, Job.id == Application.job_id)
+        .where(
+            _period(StageEvent.occurred_at, start, end),
+            StageEvent.to_stage == ApplicationStage.submitted,
+        )
+        .add_columns(Job.hiring_unit_id, func.count(StageEvent.id))
+        .group_by(Job.hiring_unit_id)
+    )
+    submitted_by_unit: dict[UUID, int] = {
+        row[0]: int(row[1] or 0) for row in session.execute(submitted_query).all()
+    }
+
+    interview_query = (
+        _application_query(Interview, filters)
+        .join(Job, Job.id == Application.job_id)
+        .where(_period(Interview.scheduled_at, start, end))
+        .add_columns(Job.hiring_unit_id, func.count(Interview.id))
+        .group_by(Job.hiring_unit_id)
+    )
+    interviews_by_unit: dict[UUID, int] = {
+        row[0]: int(row[1] or 0) for row in session.execute(interview_query).all()
+    }
+
+    offer_query = (
+        _application_query(Offer, filters)
+        .join(Job, Job.id == Application.job_id)
+        .where(_period(Offer.sent_at, start, end))
+        .add_columns(Job.hiring_unit_id, func.count(Offer.id))
+        .group_by(Job.hiring_unit_id)
+    )
+    offers_by_unit: dict[UUID, int] = {
+        row[0]: int(row[1] or 0) for row in session.execute(offer_query).all()
+    }
+
+    placement_query = (
+        _application_query(Placement, filters)
+        .join(Job, Job.id == Application.job_id)
+        .where(_period(Placement.created_at, start, end))
+        .add_columns(
+            Job.hiring_unit_id,
+            func.count(Placement.id),
+            func.sum(Placement.fee_amount),
+            func.count(Placement.fee_amount),
+            func.count().filter(Placement.fee_amount.is_(None)),
+        )
+        .group_by(Job.hiring_unit_id)
+    )
+    placements_by_unit: dict[UUID, tuple[int, RevenueMetric]] = {}
+    for row in session.execute(placement_query).all():
+        placements_by_unit[row[0]] = (
+            int(row[1] or 0),
+            RevenueMetric(
+                amount=int(row[2]) if row[2] is not None else None,
+                known_count=int(row[3] or 0),
+                missing_count=int(row[4] or 0),
+            ),
+        )
+
+    referenced_ids = (
+        set(jobs_by_unit)
+        | set(cvs_by_unit)
+        | set(submitted_by_unit)
+        | set(interviews_by_unit)
+        | set(offers_by_unit)
+        | set(placements_by_unit)
+    )
+    unit_query = select(HiringUnit.id, HiringUnit.name, HiringUnit.kind, HiringUnit.is_active)
+    if filters.actor.role in {UserRole.admin, UserRole.lead}:
+        if filters.hiring_unit_id is not None:
+            if (
+                filters.job_id is not None or filters.recruiter_id is not None
+            ) and filters.hiring_unit_id not in referenced_ids:
+                return []
+            unit_query = unit_query.where(HiringUnit.id == filters.hiring_unit_id)
+        elif filters.job_id is None and filters.recruiter_id is None:
+            unit_query = unit_query.where(
+                or_(HiringUnit.is_active.is_(True), HiringUnit.id.in_(referenced_ids))
+                if referenced_ids
+                else HiringUnit.is_active.is_(True)
+            )
+        else:
+            if not referenced_ids:
+                return []
+            unit_query = unit_query.where(HiringUnit.id.in_(referenced_ids))
+    else:
+        if not referenced_ids:
+            return []
+        if filters.hiring_unit_id is not None and filters.hiring_unit_id not in referenced_ids:
+            return []
+        unit_query = unit_query.where(HiringUnit.id.in_(referenced_ids))
+        if filters.hiring_unit_id is not None:
+            unit_query = unit_query.where(HiringUnit.id == filters.hiring_unit_id)
+
+    items: list[HiringUnitMetrics] = []
+    for unit_id, unit_name, unit_kind, is_active in session.execute(unit_query).all():
+        total_jobs, open_jobs = jobs_by_unit.get(unit_id, (0, 0))
+        iv_count = interviews_by_unit.get(unit_id, 0)
+        off_count = offers_by_unit.get(unit_id, 0)
+        pl_count, rev = placements_by_unit.get(unit_id, (0, RevenueMetric()))
+        items.append(
+            HiringUnitMetrics(
+                hiring_unit_id=unit_id,
+                hiring_unit_name=unit_name,
+                kind=unit_kind,
+                is_active=is_active,
+                open_jobs=open_jobs,
+                total_jobs=total_jobs,
+                new_cvs=cvs_by_unit.get(unit_id, 0),
+                submitted=submitted_by_unit.get(unit_id, 0),
+                interviews=iv_count,
+                offers=off_count,
+                placements=pl_count,
+                interview_to_offer_rate=(round(off_count / iv_count, 4) if iv_count > 0 else None),
+                placement_revenue=rev,
+            )
+        )
+    items.sort(
+        key=lambda row: (
+            -row.placements,
+            -row.offers,
+            -row.submitted,
+            row.hiring_unit_name.casefold(),
+            str(row.hiring_unit_id),
+        )
+    )
+    return items

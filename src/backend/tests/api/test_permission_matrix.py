@@ -487,6 +487,21 @@ CASES = [
         "manager",
         params=REPORT_PERIOD,
     ),
+    Case("report-hiring-units", "GET", "/reports/hiring-units", "all", params=REPORT_PERIOD),
+    Case(
+        "report-hiring-units-export",
+        "GET",
+        "/reports/hiring-units/export.xlsx",
+        "all",
+        params=REPORT_PERIOD,
+    ),
+    Case(
+        "report-other-hiring-units-export",
+        "GET",
+        "/reports/hiring-units/export.xlsx",
+        "manager",
+        params=REPORT_PERIOD | {"recruiter_id": "$other_id"},
+    ),
     Case(
         "offer-create",
         "POST",

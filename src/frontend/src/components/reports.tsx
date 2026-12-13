@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { QueryFeedback } from "@/components/query-feedback";
 import { ReportFunnel, DailyCVChart } from "@/components/report-charts";
 import { AgreementCard, RecruiterTable, ReportMetrics } from "@/components/report-metrics";
+import { HiringUnitsReportCard } from "@/components/hiring-units-report-card";
 import { InboundSourcesCard } from "@/components/inbound-sources-card";
 import { RejectionReasonsCard } from "@/components/rejection-reasons-card";
 import { Button } from "@/components/ui/button";
@@ -323,6 +324,7 @@ function ReportsView({ userId, team }: { userId: string; team: boolean }) {
             </div>
           </div>
           <RecruiterTable items={report.data.recruiters.items} />
+          <HiringUnitsReportCard params={params} scopeKey={scope.join(":")} />
           <RejectionReasonsCard params={params} scopeKey={scope.join(":")} />
           {team && (
             <InboundSourcesCard
