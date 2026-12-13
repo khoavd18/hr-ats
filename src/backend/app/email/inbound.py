@@ -434,7 +434,9 @@ def _imap_credentials_ready(settings: Settings) -> bool:
         return all(
             (settings.imap_host, settings.imap_user, settings.imap_password.get_secret_value())
         )
-    return bool(settings.imap_host) and oauth_configured(settings, settings.imap_user)
+    return bool(settings.imap_host) and oauth_configured(
+        settings, settings.imap_user, channel="imap"
+    )
 
 
 def _authenticate_imap(mailbox: imaplib.IMAP4_SSL, settings: Settings) -> None:
@@ -446,7 +448,11 @@ def _authenticate_imap(mailbox: imaplib.IMAP4_SSL, settings: Settings) -> None:
     for force_refresh in (False, True):
         try:
             token = get_access_token(
-                settings.imap_auth_mode, user, settings, force_refresh=force_refresh
+                settings.imap_auth_mode,
+                user,
+                settings,
+                channel="imap",
+                force_refresh=force_refresh,
             )
             payload = build_xoauth2_string(user, token).encode("utf-8")
         except OAuth2TokenError:
@@ -530,3 +536,14 @@ def poll_inbox() -> None:
     except Exception:
         error = "IMAP_READ_FAILED"
     _status(settings, error)
+
+
+def verify_connection(settings: Settings) -> None:
+    """Read-only IMAP connectivity/auth/folder probe; never reads bodies or modifies flags."""
+    with imaplib.IMAP4_SSL(
+        settings.imap_host, ssl_context=ssl.create_default_context(), timeout=10
+    ) as mailbox:
+        _authenticate_imap(mailbox, settings)
+        folder = '"' + settings.imap_folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        if mailbox.select(folder, readonly=True)[0] != "OK":
+            raise LookupError("IMAP_FOLDER_UNAVAILABLE")

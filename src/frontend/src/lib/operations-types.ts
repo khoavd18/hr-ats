@@ -1,4 +1,15 @@
 export type AiTaskKind = "parse_cv" | "score_cv" | "report_narrative";
+export type ConnectionTarget = "smtp" | "imap" | "zalo";
+export type ConnectionCheckStatus = "ok" | "disabled" | "error";
+
+export type ConnectionCheckResult = {
+  target: ConnectionTarget;
+  status: ConnectionCheckStatus;
+  code: string;
+  auth_mode: string;
+  duration_ms: number;
+  checked_at: string;
+};
 
 export type OperationsStatus = {
   window_days: number;

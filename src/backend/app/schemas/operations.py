@@ -5,6 +5,8 @@ from uuid import UUID
 from pydantic import BaseModel
 
 AiTaskKind = Literal["parse_cv", "score_cv", "report_narrative"]
+ConnectionTarget = Literal["smtp", "imap", "zalo"]
+ConnectionCheckStatus = Literal["ok", "disabled", "error"]
 
 
 class QueueDepthSummary(BaseModel):
@@ -77,3 +79,12 @@ class OperationsStatusResponse(BaseModel):
     ai_summary: AiUsageSummary
     ai_by_model: list[AiModelUsageRow]
     ai_by_job: list[AiJobUsageRow]
+
+
+class ConnectionCheckResponse(BaseModel):
+    target: ConnectionTarget
+    status: ConnectionCheckStatus
+    code: str
+    auth_mode: str
+    duration_ms: int
+    checked_at: datetime

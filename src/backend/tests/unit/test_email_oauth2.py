@@ -1,6 +1,7 @@
 """T50: unit tests for Google / Microsoft 365 XOAUTH2 email auth (no live network)."""
 
 import base64
+import imaplib
 import smtplib
 from email.message import EmailMessage as MIMEMessage
 from pathlib import Path
@@ -370,3 +371,170 @@ def test_preflight_validates_email_oauth_settings(tmp_path: Path):
     }
     assert valid["email_oauth"].status == "ok"
     assert valid["email_oauth"].code == "EMAIL_OAUTH_CONFIG_OK"
+
+
+def test_split_smtp_and_imap_oauth2_providers_scopes_cache_and_preflight(tmp_path: Path):
+    tenant = "22222222-3333-4444-5555-666666666666"
+    settings = Settings(
+        app_env="prod",
+        secret_key=SecretStr("synthetic-signing-key-at-least-32-bytes-long"),
+        database_url="postgresql+psycopg://hr:strong-pass@db:5432/hr_ats",
+        redis_url="redis://:strong-pass@redis:6379/0",
+        storage_local_dir=tmp_path,
+        llm_provider="openai",
+        llm_model="gpt-4o-mini",
+        openai_api_key=SecretStr("sk-synthetic"),
+        embedding_provider="fake",
+        smtp_host="smtp.gmail.com",
+        smtp_user="hr@company.example.invalid",
+        smtp_tls=True,
+        smtp_auth_mode="google_oauth2",
+        smtp_oauth_client_id="smtp-google-client",
+        smtp_oauth_client_secret=SecretStr("smtp-google-secret"),
+        smtp_oauth_refresh_token=SecretStr("smtp-google-refresh"),
+        imap_enabled=True,
+        imap_host="outlook.office365.com",
+        imap_user="hr@company.example.invalid",
+        imap_auth_mode="microsoft_oauth2",
+        imap_oauth_client_id="imap-m365-client",
+        imap_oauth_client_secret=SecretStr("imap-m365-secret"),
+        imap_oauth_refresh_token=SecretStr("imap-m365-refresh"),
+        imap_oauth_tenant_id=tenant,
+    )
+    checks = {r.name: r for r in preflight.run_preflight(settings, skip_live_deps=True)}
+    assert checks["email_oauth"].status == "ok"
+    assert checks["email_oauth"].code == "EMAIL_OAUTH_CONFIG_OK"
+
+    redis = _FakeRedis()
+    requests_seen: list[tuple[str, str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = req.content.decode("utf-8")
+        requests_seen.append((str(req.url), body))
+        if "googleapis.com" in str(req.url):
+            return httpx.Response(200, json={"access_token": "GOOGLE_SMTP_TOK", "expires_in": 3600})
+        return httpx.Response(200, json={"access_token": "M365_IMAP_TOK", "expires_in": 3600})
+
+    transport = httpx.MockTransport(handler)
+    smtp_tok = oauth2.get_access_token(
+        "google_oauth2",
+        "hr@company.example.invalid",
+        settings,
+        channel="smtp",
+        transport=transport,
+        redis_client=redis,
+    )
+    imap_tok = oauth2.get_access_token(
+        "microsoft_oauth2",
+        "hr@company.example.invalid",
+        settings,
+        channel="imap",
+        transport=transport,
+        redis_client=redis,
+    )
+    assert smtp_tok == "GOOGLE_SMTP_TOK"
+    assert imap_tok == "M365_IMAP_TOK"
+    # Distinct sealed Redis keys even for the identical mailbox address.
+    assert len(redis.store) == 2
+    assert requests_seen[0][0] == oauth2.GOOGLE_TOKEN_URL
+    assert "client_id=smtp-google-client" in requests_seen[0][1]
+    assert requests_seen[1][0] == f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
+    assert "client_id=imap-m365-client" in requests_seen[1][1]
+    # Dedicated IMAP Microsoft 365 scope requests IMAP only (least privilege, no SMTP.Send).
+    assert "IMAP.AccessAsUser.All" in requests_seen[1][1]
+    assert "SMTP.Send" not in requests_seen[1][1]
+
+    # Placeholder secret on IMAP channel fails preflight cleanly.
+    bad_imap = settings.model_copy(update={"imap_oauth_client_secret": SecretStr("THAY-BANG-imap")})
+    bad_checks = {r.name: r for r in preflight.run_preflight(bad_imap, skip_live_deps=True)}
+    assert bad_checks["email_oauth"].status == "fail"
+    assert bad_checks["email_oauth"].code == "EMAIL_OAUTH_CREDENTIALS_MISSING"
+
+    # Invalid dedicated tenant is rejected by Settings validator.
+    with pytest.raises(ValidationError):
+        Settings(
+            **(settings.model_dump(mode="python") | {"imap_oauth_tenant_id": "../evil.invalid"})
+        )
+
+
+def test_smtp_and_imap_verify_connection_are_read_only(monkeypatch: pytest.MonkeyPatch):
+    smtp_events: list[str] = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=10):
+            smtp_events.append(f"connect:{host}:{port}:{timeout}")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def starttls(self, **_kwargs):
+            smtp_events.append("starttls")
+
+        def login(self, user, _password):
+            smtp_events.append(f"login:{user}")
+
+        def noop(self):
+            smtp_events.append("noop")
+            return 250, b"OK"
+
+        def send_message(self, *_args, **_kwargs):
+            raise AssertionError("verify_connection must never send mail")
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    smtp.verify_connection(
+        Settings(
+            smtp_host="smtp.example.invalid",
+            smtp_port=587,
+            smtp_tls=True,
+            smtp_user="hr@example.invalid",
+            smtp_password=SecretStr("synthetic-pass"),
+        )
+    )
+    assert smtp_events == [
+        "connect:smtp.example.invalid:587:10",
+        "starttls",
+        "login:hr@example.invalid",
+        "noop",
+    ]
+
+    imap_events: list[tuple[str, object]] = []
+
+    class FakeIMAP:
+        def __init__(self, host, **_kwargs):
+            imap_events.append(("connect", host))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def login(self, user, _password):
+            imap_events.append(("login", user))
+            return "OK", [b"logged in"]
+
+        def select(self, folder, readonly=False):
+            imap_events.append(("select", (folder, readonly)))
+            return "OK", [b"0"]
+
+        def uid(self, *_args, **_kwargs):
+            raise AssertionError("verify_connection must never read or mutate messages")
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
+    inbound.verify_connection(
+        Settings(
+            imap_enabled=True,
+            imap_host="imap.example.invalid",
+            imap_user="cv@example.invalid",
+            imap_password=SecretStr("synthetic-pass"),
+            imap_folder="INBOX",
+        )
+    )
+    assert imap_events == [
+        ("connect", "imap.example.invalid"),
+        ("login", "cv@example.invalid"),
+        ("select", ('"INBOX"', True)),
+    ]

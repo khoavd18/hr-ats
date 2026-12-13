@@ -21,6 +21,7 @@ from sqlalchemy import text
 from app.core.config import BACKEND_ROOT, Settings
 from app.core.db import build_engine
 from app.core.errors import AppError
+from app.email.oauth2 import resolve_oauth_config
 
 CheckStatus = Literal["ok", "warn", "fail"]
 PLACEHOLDER_PREFIX = "THAY-BANG-"
@@ -284,26 +285,43 @@ def _check_email_oauth(settings: Settings) -> CheckResult:
             "EMAIL_OAUTH_UNUSED",
             "Email đang dùng chế độ xác thực mật khẩu mặc định.",
         )
-    if {settings.smtp_auth_mode, settings.imap_auth_mode} == {
-        "google_oauth2",
-        "microsoft_oauth2",
-    }:
+    smtp_cfg = resolve_oauth_config(settings, "smtp")
+    imap_cfg = resolve_oauth_config(settings, "imap")
+    if (
+        {settings.smtp_auth_mode, settings.imap_auth_mode} == {"google_oauth2", "microsoft_oauth2"}
+        and not smtp_cfg.dedicated
+        and not imap_cfg.dedicated
+    ):
         return CheckResult(
             "email_oauth",
             "fail",
             "EMAIL_OAUTH_PROVIDER_MISMATCH",
-            "Không thể cấu hình đồng thời hai nhà cung cấp OAuth2 khác nhau cho SMTP và IMAP.",
+            (
+                "Không thể dùng chung một bộ thông tin OAuth2 cho hai nhà cung cấp "
+                "SMTP và IMAP khác nhau."
+            ),
         )
-    if (
-        _is_weak_secret(settings.email_oauth_client_id)
-        or _is_weak_secret(settings.email_oauth_client_secret.get_secret_value())
-        or _is_weak_secret(settings.email_oauth_refresh_token.get_secret_value())
+    if smtp_oauth and (
+        _is_weak_secret(smtp_cfg.client_id)
+        or _is_weak_secret(smtp_cfg.client_secret)
+        or _is_weak_secret(smtp_cfg.refresh_token)
     ):
         return CheckResult(
             "email_oauth",
             "fail",
             "EMAIL_OAUTH_CREDENTIALS_MISSING",
-            "Thiếu hoặc còn giá trị mẫu THAY-BANG- cho thông tin OAuth2 email.",
+            "Thiếu hoặc còn giá trị mẫu THAY-BANG- cho thông tin OAuth2 SMTP.",
+        )
+    if imap_oauth and (
+        _is_weak_secret(imap_cfg.client_id)
+        or _is_weak_secret(imap_cfg.client_secret)
+        or _is_weak_secret(imap_cfg.refresh_token)
+    ):
+        return CheckResult(
+            "email_oauth",
+            "fail",
+            "EMAIL_OAUTH_CREDENTIALS_MISSING",
+            "Thiếu hoặc còn giá trị mẫu THAY-BANG- cho thông tin OAuth2 IMAP.",
         )
     if smtp_oauth and not settings.smtp_user.strip():
         return CheckResult(
