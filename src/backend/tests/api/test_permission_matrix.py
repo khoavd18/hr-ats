@@ -518,6 +518,8 @@ CASES = [
         status=201,
     ),
     Case("placement-edit", "PATCH", "/placements/{placement_id}", body={"fee_amount": 0}),
+    Case("placements-list", "GET", "/placements", "all", params={"mine": "false"}),
+    Case("placements-export", "GET", "/placements/export.xlsx", "all", params={"mine": "false"}),
     Case("tasks-list", "GET", "/tasks", "all"),
     Case("tasks-team", "GET", "/tasks", "manager", params={"mine": "false"}),
     Case("task-options", "GET", "/tasks/application-options", params={"job_id": "$job_id"}),
@@ -721,7 +723,7 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
     )
     placement = Placement(application_id=records.application.id, start_date=date(2026, 11, 15))
     db_session.add(message)
-    if case.name == "placement-edit":
+    if case.name in {"placement-edit", "placements-list", "placements-export"}:
         db_session.add(placement)
     report_id = report_recipient_id = report_delivery_id = report_event_id = None
     if case.name.startswith(("draft-", "service-report-")):
@@ -940,7 +942,7 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
                 }
                 & row.keys()
             )
-    elif case.name in {"jobs-list", "tasks-list", "interviews-list"}:
+    elif case.name in {"jobs-list", "tasks-list", "interviews-list", "placements-list"}:
         assert response.json()["total"] == (0 if scope in {"outsider", "revoked"} else 1)
     elif case.name == "cv-review-list":
         assert response.json()["total"] == int(scope in {"admin", "lead", "owner", "member"})

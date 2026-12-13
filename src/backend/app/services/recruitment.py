@@ -3,22 +3,29 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from io import BytesIO
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from icalendar import Calendar, Event, Timezone
+from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
 from pydantic import ValidationError
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models.applications import Application
 from app.models.candidates import Candidate
 from app.models.enums import ActivityType, ApplicationStage
-from app.models.jobs import Job, JobMember
+from app.models.jobs import HiringUnit, Job, JobMember
 from app.models.recruitment import Interview, InterviewScorecard, Offer, Placement
 from app.models.users import User, UserRole
 from app.schemas.recruitment import (
+    GuaranteeAlert,
+    GuaranteeState,
     InterviewCreate,
     InterviewList,
     InterviewListItem,
@@ -29,8 +36,12 @@ from app.schemas.recruitment import (
     OfferPatch,
     OfferRead,
     PlacementCreate,
+    PlacementList,
+    PlacementListItem,
     PlacementPatch,
     PlacementRead,
+    PlacementStatus,
+    PlacementSummary,
     RecruitmentRecords,
 )
 from app.services import pipeline
@@ -42,6 +53,13 @@ from app.services.integration_events import queue_notification
 from app.services.ranking import visible_applications
 
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
+GUARANTEE_EXPIRING_DAYS = 14
+PLACEMENT_EXPORT_LIMIT = 10_000
+PLACEMENT_STATUS_LABELS: dict[str, str] = {
+    "active": "Đang bảo hành",
+    "completed": "Hoàn tất bảo hành",
+    "left_in_guarantee": "Nghỉ trong bảo hành",
+}
 
 
 def records(session: Session, application_id: UUID) -> RecruitmentRecords:
@@ -491,3 +509,353 @@ def calendar_file(session: Session, actor: User, interview_id: UUID) -> bytes:
     # No CV, candidate contacts, feedback, attendees or email dispatch in calendar export.
     calendar.add_component(event)
     return calendar.to_ical()
+
+
+def compute_guarantee_alert(
+    status: str, guarantee_until: date | None, today: date
+) -> tuple[int | None, GuaranteeAlert | None]:
+    """Return (days_left, alert) relative to Vietnam local date for a Placement."""
+    if guarantee_until is None:
+        return None, None
+    days_left = (guarantee_until - today).days
+    if status == "active":
+        if days_left < 0:
+            return days_left, "expired"
+        if days_left <= GUARANTEE_EXPIRING_DAYS:
+            return days_left, "expiring"
+    return days_left, None
+
+
+def _filtered_placements_query(
+    actor: User,
+    from_date: date | None,
+    to_date: date | None,
+    mine: bool,
+    *,
+    status: PlacementStatus | None,
+    guarantee_state: GuaranteeState | None,
+    job_id: UUID | None,
+    hiring_unit_id: UUID | None,
+    q: str | None,
+    today: date,
+):
+    if from_date is not None and to_date is not None and from_date >= to_date:
+        raise AppError("VALIDATION_ERROR", "Khoảng thời gian không hợp lệ.", 422)
+
+    filtered = (
+        visible_applications()
+        .join(Job, Job.id == Application.job_id)
+        .join(HiringUnit, HiringUnit.id == Job.hiring_unit_id)
+        .join(Placement, Placement.application_id == Application.id)
+        .join(User, User.id == Application.owner_id)
+        .where(Placement.deleted_at.is_(None))
+    )
+    if actor.role == UserRole.recruiter:
+        member = exists().where(JobMember.job_id == Job.id, JobMember.user_id == actor.id)
+        filtered = filtered.where(or_(Job.owner_id == actor.id, member))
+    if mine:
+        filtered = filtered.where(Application.owner_id == actor.id)
+    if status is not None:
+        filtered = filtered.where(Placement.status == status)
+    if guarantee_state == "expiring":
+        filtered = filtered.where(
+            Placement.status == "active",
+            Placement.guarantee_until.is_not(None),
+            Placement.guarantee_until >= today,
+            Placement.guarantee_until <= today + timedelta(days=GUARANTEE_EXPIRING_DAYS),
+        )
+    elif guarantee_state == "expired":
+        filtered = filtered.where(
+            Placement.status == "active",
+            Placement.guarantee_until.is_not(None),
+            Placement.guarantee_until < today,
+        )
+    elif guarantee_state == "in_guarantee":
+        filtered = filtered.where(
+            Placement.status == "active",
+            Placement.guarantee_until.is_not(None),
+            Placement.guarantee_until >= today,
+        )
+    if job_id is not None:
+        filtered = filtered.where(Application.job_id == job_id)
+    if hiring_unit_id is not None:
+        filtered = filtered.where(Job.hiring_unit_id == hiring_unit_id)
+    if from_date is not None:
+        filtered = filtered.where(Placement.start_date >= from_date)
+    if to_date is not None:
+        filtered = filtered.where(Placement.start_date < to_date)
+    if q is not None and q.strip():
+        needle = f"%{_escape_like(q.strip())}%"
+        filtered = filtered.where(
+            or_(
+                Candidate.full_name.ilike(needle, escape="\\"),
+                Job.title.ilike(needle, escape="\\"),
+                HiringUnit.name.ilike(needle, escape="\\"),
+            )
+        )
+    return filtered
+
+
+def _build_placement_items(
+    session: Session,
+    rows: Sequence,
+    today: date,
+) -> list[PlacementListItem]:
+    app_ids = [row[0].application_id for row in rows]
+    offer_salaries: dict[UUID, int | None] = {}
+    if app_ids:
+        offer_rows = session.execute(
+            select(Offer.application_id, Offer.status, Offer.salary, Offer.created_at, Offer.id)
+            .where(
+                Offer.application_id.in_(app_ids),
+                Offer.deleted_at.is_(None),
+                Offer.salary.is_not(None),
+            )
+            .order_by(Offer.created_at.desc(), Offer.id.asc())
+        ).all()
+        priority = {"accepted": 0, "sent": 1, "draft": 2, "declined": 3}
+        best_rank: dict[UUID, int] = {}
+        for offer_app_id, offer_status, offer_salary, _created, _oid in offer_rows:
+            rank = priority.get(offer_status, 9)
+            if offer_app_id not in best_rank or rank < best_rank[offer_app_id]:
+                best_rank[offer_app_id] = rank
+                offer_salaries[offer_app_id] = offer_salary
+
+    items: list[PlacementListItem] = []
+    for row in rows:
+        (
+            placement,
+            cand_name,
+            row_job_id,
+            row_job_title,
+            row_unit_id,
+            row_unit_name,
+            row_owner_id,
+            owner_name,
+        ) = row
+        base = PlacementRead.model_validate(placement)
+        days_left, alert = compute_guarantee_alert(
+            placement.status, placement.guarantee_until, today
+        )
+        items.append(
+            PlacementListItem(
+                **base.model_dump(),
+                candidate_name=(cand_name or "").strip() or "Chưa xác định",
+                job_id=row_job_id,
+                job_title=row_job_title,
+                hiring_unit_id=row_unit_id,
+                hiring_unit_name=row_unit_name,
+                owner_id=row_owner_id,
+                owner_name=owner_name,
+                offer_salary=offer_salaries.get(placement.application_id),
+                guarantee_days_left=days_left,
+                guarantee_alert=alert,
+            )
+        )
+    return items
+
+
+def list_placements(
+    session: Session,
+    actor: User,
+    from_date: date | None,
+    to_date: date | None,
+    mine: bool,
+    page: int,
+    page_size: int,
+    *,
+    status: PlacementStatus | None = None,
+    guarantee_state: GuaranteeState | None = None,
+    job_id: UUID | None = None,
+    hiring_unit_id: UUID | None = None,
+    q: str | None = None,
+    today: date | None = None,
+) -> PlacementList:
+    ref_today = today or datetime.now(VIETNAM).date()
+    filtered = _filtered_placements_query(
+        actor,
+        from_date,
+        to_date,
+        mine,
+        status=status,
+        guarantee_state=guarantee_state,
+        job_id=job_id,
+        hiring_unit_id=hiring_unit_id,
+        q=q,
+        today=ref_today,
+    )
+
+    expiring_cond = and_(
+        Placement.status == "active",
+        Placement.guarantee_until.is_not(None),
+        Placement.guarantee_until >= ref_today,
+        Placement.guarantee_until <= ref_today + timedelta(days=GUARANTEE_EXPIRING_DAYS),
+    )
+    summary_row = session.execute(
+        filtered.with_only_columns(
+            func.count(Placement.id),
+            func.count(Placement.id).filter(Placement.status == "active"),
+            func.count(Placement.id).filter(Placement.status == "completed"),
+            func.count(Placement.id).filter(Placement.status == "left_in_guarantee"),
+            func.count(Placement.id).filter(expiring_cond),
+            func.coalesce(func.sum(Placement.fee_amount), 0),
+            func.count(Placement.fee_amount),
+            func.count(Placement.id).filter(Placement.fee_amount.is_(None)),
+        )
+    ).one()
+    summary = PlacementSummary(
+        total_count=int(summary_row[0] or 0),
+        active_count=int(summary_row[1] or 0),
+        completed_count=int(summary_row[2] or 0),
+        left_in_guarantee_count=int(summary_row[3] or 0),
+        expiring_soon_count=int(summary_row[4] or 0),
+        total_fee_amount=int(summary_row[5] or 0),
+        known_fee_count=int(summary_row[6] or 0),
+        missing_fee_count=int(summary_row[7] or 0),
+    )
+
+    page_rows = session.execute(
+        filtered.with_only_columns(
+            Placement,
+            Candidate.full_name,
+            Job.id,
+            Job.title,
+            HiringUnit.id,
+            HiringUnit.name,
+            Application.owner_id,
+            User.full_name,
+        )
+        .order_by(Placement.start_date.desc(), Placement.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    items = _build_placement_items(session, page_rows, ref_today)
+    return PlacementList(items=items, total=summary.total_count, summary=summary)
+
+
+def _write_safe_sheet(workbook: Workbook, title: str, headers: list[str], rows: Sequence) -> None:
+    sheet = workbook.create_sheet(title)
+    for values in [headers, *rows]:
+        sheet.append(
+            [
+                ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value
+                for value in values
+            ]
+        )
+    for row in sheet:
+        for cell in row:
+            if isinstance(cell.value, str):
+                cell.value = ILLEGAL_CHARACTERS_RE.sub("", cell.value)
+                cell.data_type = "s"
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    for col in range(1, len(headers) + 1):
+        sheet.column_dimensions[get_column_letter(col)].width = 24
+
+
+def export_placements(
+    session: Session,
+    actor: User,
+    from_date: date | None,
+    to_date: date | None,
+    mine: bool,
+    *,
+    status: PlacementStatus | None = None,
+    guarantee_state: GuaranteeState | None = None,
+    job_id: UUID | None = None,
+    hiring_unit_id: UUID | None = None,
+    q: str | None = None,
+    ip: str | None = None,
+    today: date | None = None,
+) -> tuple[bytes, str]:
+    ref_today = today or datetime.now(VIETNAM).date()
+    filtered = _filtered_placements_query(
+        actor,
+        from_date,
+        to_date,
+        mine,
+        status=status,
+        guarantee_state=guarantee_state,
+        job_id=job_id,
+        hiring_unit_id=hiring_unit_id,
+        q=q,
+        today=ref_today,
+    )
+    rows = session.execute(
+        filtered.with_only_columns(
+            Placement,
+            Candidate.full_name,
+            Job.id,
+            Job.title,
+            HiringUnit.id,
+            HiringUnit.name,
+            Application.owner_id,
+            User.full_name,
+        )
+        .order_by(Placement.start_date.desc(), Placement.id.asc())
+        .limit(PLACEMENT_EXPORT_LIMIT)
+    ).all()
+    items = _build_placement_items(session, rows, ref_today)
+    total_fee = sum(item.fee_amount for item in items if item.fee_amount is not None)
+
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    _write_safe_sheet(
+        workbook,
+        "Thông tin",
+        ["Mục", "Giá trị"],
+        [
+            ["Báo cáo", "Danh sách nhận việc & bảo hành (Placement)"],
+            ["Ngày xuất", ref_today.isoformat()],
+            ["Múi giờ", "Asia/Ho_Chi_Minh"],
+            ["Phạm vi", "Hồ sơ của tôi" if mine else "Tất cả hồ sơ được phép xem"],
+            ["Số lượng bản ghi", len(items)],
+            ["Tổng phí đã biết (VND)", total_fee],
+        ],
+    )
+    _write_safe_sheet(
+        workbook,
+        "Danh sách nhận việc",
+        [
+            "Ứng viên",
+            "Vị trí tuyển dụng",
+            "Đơn vị tuyển",
+            "Phụ trách",
+            "Ngày nhận việc",
+            "Hạn bảo hành",
+            "Còn lại (ngày)",
+            "Trạng thái",
+            "Lương offer (VND)",
+            "Phí tuyển dụng (VND)",
+        ],
+        [
+            [
+                item.candidate_name,
+                item.job_title,
+                item.hiring_unit_name,
+                item.owner_name,
+                item.start_date.isoformat(),
+                item.guarantee_until.isoformat() if item.guarantee_until else None,
+                item.guarantee_days_left,
+                PLACEMENT_STATUS_LABELS.get(item.status, item.status),
+                item.offer_salary,
+                item.fee_amount,
+            ]
+            for item in items
+        ],
+    )
+    output = BytesIO()
+    workbook.save(output)
+    record_audit(
+        session,
+        actor_id=actor.id,
+        action="candidate.export",
+        entity="placement",
+        entity_id=actor.id,
+        ip=ip,
+        details={"record_count": len(items), "scope": "placements"},
+    )
+    session.commit()
+    return output.getvalue(), f"nhan-viec-bao-hanh-{ref_today.isoformat()}.xlsx"

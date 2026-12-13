@@ -428,7 +428,7 @@ ASSUMED: các mặc định T15 ghi tại câu hỏi #59–#61; không đổi sc
 - `POST /applications/{id}/interviews` · `PATCH /interviews/{id}` · `GET /interviews?from=&to=&mine=true`
 - `GET /interviews/{id}/ics` → file lịch .ics để gửi kèm email
 - `POST /applications/{id}/offers` · `PATCH /offers/{id}`
-- `POST /applications/{id}/placement` · `PATCH /placements/{id}`
+- `POST /applications/{id}/placement` · `PATCH /placements/{id}` · `GET /placements?...` · `GET /placements/export.xlsx?...` (T59)
 
 ### Contract T21
 
@@ -482,6 +482,9 @@ ASSUMED: các mặc định T15 ghi tại câu hỏi #59–#61; không đổi sc
   Tạo ở offer chuyển hired qua pipeline; đã hired chỉ bổ sung bản ghi. Mỗi
   Application đúng tối đa một placement kể cả bản ẩn: trùng → 409 PLACEMENT_EXISTS.
   Row lock + UNIQUE bảo vệ hai yêu cầu đồng thời. PATCH không đổi stage.
+- **Mở rộng danh sách & xuất Excel Placement (T59):**
+  - `GET /placements?from=&to=&mine=true&status=&guarantee_state=&job_id=&hiring_unit_id=&q=&page=1&page_size=20` (`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`): lọc theo phạm vi RBAC Job giống `GET /interviews` (`recruiter` chỉ xem Job là owner/member kể cả khi `mine=false`), khoảng ngày nửa mở `[from, to)` theo `start_date` (`from >= to` → 422), `status` (`active|completed|left_in_guarantee`), `guarantee_state` (`expiring` ≤ 14 ngày / `expired` < hôm nay / `in_guarantee` ≥ hôm nay theo `Asia/Ho_Chi_Minh`), `q` (tìm theo tên ứng viên/Job/đơn vị, escape `%`/`_`/`\`). Trả `{items, total, summary}` kèm `offer_salary` (lô 1 query), `guarantee_days_left`, `guarantee_alert`; không trả email/SĐT ứng viên hay email liên hệ đơn vị.
+  - `GET /placements/export.xlsx?...`: dùng cùng bộ lọc và quyền; trả workbook `.xlsx` 2 sheet (`Thông tin`, `Danh sách nhận việc`, `attachment; filename="nhan-viec-bao-hanh-<ngày>.xlsx"`, OOXML string `data_type="s"` chống chèn công thức), ghi `audit_log` (`action="candidate.export"`, `entity="placement"`, chỉ metadata `record_count` và `scope`).
 - GET `/applications/{id}` bổ sung interviews (scheduled_at/id tăng), offers
   (created_at giảm/id tăng), placement hoặc null; chỉ bản chưa ẩn. Activity
   interview_scheduled/offer_made chỉ lưu interview_id/offer_id; nhận xét, liên
