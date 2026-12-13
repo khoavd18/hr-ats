@@ -44,7 +44,11 @@ def _authenticate_xoauth2(smtp: smtplib.SMTP, settings: Settings) -> None:
     for force_refresh in (False, True):
         try:
             access_token = get_access_token(
-                settings.smtp_auth_mode, user, settings, force_refresh=force_refresh
+                settings.smtp_auth_mode,
+                user,
+                settings,
+                channel="smtp",
+                force_refresh=force_refresh,
             )
             encoded = base64.b64encode(
                 build_xoauth2_string(user, access_token).encode("utf-8")
@@ -70,3 +74,17 @@ def deliver(settings: Settings, message: MIMEMessage, recipient: str) -> None:
         refused = smtp.send_message(message, to_addrs=[recipient])
         if refused:
             raise smtplib.SMTPException("SMTP delivery failed")
+
+
+def verify_connection(settings: Settings) -> None:
+    """Verify SMTP connectivity and authentication without sending any email."""
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
+        if settings.smtp_tls:
+            smtp.starttls(context=ssl.create_default_context())
+        if settings.smtp_auth_mode != "password":
+            _authenticate_xoauth2(smtp, settings)
+        elif settings.smtp_user:
+            smtp.login(settings.smtp_user, settings.smtp_password.get_secret_value())
+        code, _ = smtp.noop()
+        if code != 250:
+            raise smtplib.SMTPException("SMTP health check failed")

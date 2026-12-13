@@ -1191,6 +1191,48 @@ export const vi = {
   "reports.rejectionsExport": "Xuất Excel lý do từ chối",
   "reports.sourcesExport": "Xuất Excel nguồn email CV",
   "reports.exportError": "Chưa thể tải tệp Excel báo cáo. Vui lòng thử lại.",
+  "ops.connectionsTitle": "Kiểm tra kết nối dịch vụ",
+  "ops.connectionsHelp":
+    "Kiểm tra kết nối trực tiếp tới hộp thư gửi, hộp thư nhận CV và Zalo theo cấu hình máy chủ (không gửi thư hay tin nhắn thật).",
+  "ops.conn.smtp": "Email gửi đi (SMTP)",
+  "ops.conn.imap": "Hộp thư nhận CV (IMAP)",
+  "ops.conn.zalo": "Zalo OA / ZNS",
+  "ops.connTest": "Kiểm tra kết nối",
+  "ops.connTesting": "Đang kiểm tra…",
+  "ops.connStatus.ok": "Kết nối tốt",
+  "ops.connStatus.disabled": "Đang tắt",
+  "ops.connStatus.error": "Chưa kết nối được",
+  "ops.connCode.SMTP_OK": "Đã kết nối và xác thực thành công máy chủ gửi email.",
+  "ops.connCode.SMTP_NOT_CONFIGURED":
+    "Chưa cấu hình đầy đủ thông tin máy chủ hoặc tài khoản gửi email.",
+  "ops.connCode.SMTP_TLS_REQUIRED": "Cần bật mã hoá TLS khi dùng xác thực OAuth2 cho email gửi đi.",
+  "ops.connCode.SMTP_AUTH_FAILED":
+    "Xác thực máy chủ gửi email không thành công. Kiểm tra lại mật khẩu hoặc khoá OAuth2.",
+  "ops.connCode.SMTP_CONNECTION_FAILED":
+    "Không kết nối được tới máy chủ gửi email. Kiểm tra địa chỉ, cổng và tường lửa.",
+  "ops.connCode.IMAP_OK": "Đã kết nối và mở được thư mục hộp thư nhận CV ở chế độ chỉ đọc.",
+  "ops.connCode.IMAP_DISABLED": "Tính năng tự động đọc hộp thư nhận CV hiện đang tắt.",
+  "ops.connCode.IMAP_NOT_CONFIGURED":
+    "Chưa cấu hình đầy đủ máy chủ hoặc thông tin đăng nhập hộp thư nhận CV.",
+  "ops.connCode.IMAP_AUTH_FAILED":
+    "Đăng nhập hộp thư nhận CV không thành công. Kiểm tra lại mật khẩu hoặc khoá OAuth2.",
+  "ops.connCode.IMAP_FOLDER_UNAVAILABLE": "Không tìm thấy thư mục hộp thư đã cấu hình.",
+  "ops.connCode.IMAP_CONNECTION_FAILED": "Không kết nối được tới máy chủ hộp thư nhận CV.",
+  "ops.connCode.ZALO_OK": "Đã xác thực thành công ứng dụng Zalo OA.",
+  "ops.connCode.ZALO_DISABLED": "Tính năng gửi tin Zalo cho ứng viên hiện đang tắt mặc định.",
+  "ops.connCode.ZALO_NOT_CONFIGURED":
+    "Chưa cấu hình đầy đủ mã ứng dụng, khoá bí mật và mã làm mới Zalo OA.",
+  "ops.connCode.ZALO_OAUTH_FAILED":
+    "Không lấy được phiên xác thực từ Zalo OA. Kiểm tra lại khoá bí mật hoặc mã làm mới.",
+  "ops.connCode.ZALO_CONNECTION_FAILED": "Không kết nối được tới máy chủ Zalo OA.",
+  "ops.connCode.UNKNOWN": "Kiểm tra kết nối chưa thành công. Vui lòng thử lại sau.",
+  "ops.connAuth.password": "Mật khẩu",
+  "ops.connAuth.google_oauth2": "Google OAuth2",
+  "ops.connAuth.microsoft_oauth2": "Microsoft 365 OAuth2",
+  "ops.connAuth.zalo_oa_v4": "Zalo OA v4",
+  "ops.connAuth.disabled": "Chưa bật",
+  "ops.connLatency": "Phản hồi: {ms} ms",
+  "ops.connAuthLabel": "Xác thực",
 } as const;
 
 export type TranslationKey = keyof typeof vi;

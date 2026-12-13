@@ -77,6 +77,14 @@ class Settings(BaseSettings):
     email_oauth_client_secret: SecretStr = SecretStr("")
     email_oauth_refresh_token: SecretStr = SecretStr("")
     email_oauth_tenant_id: str = "common"
+    smtp_oauth_client_id: str = ""
+    smtp_oauth_client_secret: SecretStr = SecretStr("")
+    smtp_oauth_refresh_token: SecretStr = SecretStr("")
+    smtp_oauth_tenant_id: str = ""
+    imap_oauth_client_id: str = ""
+    imap_oauth_client_secret: SecretStr = SecretStr("")
+    imap_oauth_refresh_token: SecretStr = SecretStr("")
+    imap_oauth_tenant_id: str = ""
     n8n_overdue_enabled: bool = False
     n8n_overdue_webhook_url: str = Field(default="", repr=False)
     n8n_overdue_webhook_key: SecretStr = SecretStr("")
@@ -168,16 +176,52 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_email_oauth_tenant(self) -> Self:
-        if "microsoft_oauth2" in {self.smtp_auth_mode, self.imap_auth_mode}:
-            tenant = self.email_oauth_tenant_id.strip()
-            if not MICROSOFT_TENANT_PATTERN.fullmatch(tenant):
-                raise ValueError(
-                    "EMAIL_OAUTH_TENANT_ID must be common, organizations, consumers, UUID or domain"
-                )
-        if {self.smtp_auth_mode, self.imap_auth_mode} == {"google_oauth2", "microsoft_oauth2"}:
+        smtp_dedicated = any(
+            (
+                self.smtp_oauth_client_id.strip(),
+                self.smtp_oauth_client_secret.get_secret_value().strip(),
+                self.smtp_oauth_refresh_token.get_secret_value().strip(),
+                self.smtp_oauth_tenant_id.strip(),
+            )
+        )
+        imap_dedicated = any(
+            (
+                self.imap_oauth_client_id.strip(),
+                self.imap_oauth_client_secret.get_secret_value().strip(),
+                self.imap_oauth_refresh_token.get_secret_value().strip(),
+                self.imap_oauth_tenant_id.strip(),
+            )
+        )
+        if (
+            {self.smtp_auth_mode, self.imap_auth_mode} == {"google_oauth2", "microsoft_oauth2"}
+            and not smtp_dedicated
+            and not imap_dedicated
+        ):
             raise ValueError(
                 "SMTP_AUTH_MODE and IMAP_AUTH_MODE cannot mix google_oauth2 and microsoft_oauth2"
             )
+        if self.smtp_auth_mode == "microsoft_oauth2":
+            smtp_tenant = (
+                (self.smtp_oauth_tenant_id.strip() or "common")
+                if smtp_dedicated
+                else self.email_oauth_tenant_id.strip()
+            )
+            if not MICROSOFT_TENANT_PATTERN.fullmatch(smtp_tenant):
+                raise ValueError(
+                    "SMTP_OAUTH_TENANT_ID/EMAIL_OAUTH_TENANT_ID must be common, organizations, "
+                    "consumers, UUID or domain"
+                )
+        if self.imap_auth_mode == "microsoft_oauth2":
+            imap_tenant = (
+                (self.imap_oauth_tenant_id.strip() or "common")
+                if imap_dedicated
+                else self.email_oauth_tenant_id.strip()
+            )
+            if not MICROSOFT_TENANT_PATTERN.fullmatch(imap_tenant):
+                raise ValueError(
+                    "IMAP_OAUTH_TENANT_ID/EMAIL_OAUTH_TENANT_ID must be common, organizations, "
+                    "consumers, UUID or domain"
+                )
         if self.app_env == "prod" and self.smtp_auth_mode != "password" and not self.smtp_tls:
             raise ValueError("SMTP_TLS must be true in prod when SMTP_AUTH_MODE uses OAuth2")
         return self

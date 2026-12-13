@@ -208,6 +208,12 @@ CASES = [
     ),
     Case("mailbox", "GET", "/settings/mailbox", "manager"),
     Case("operations-status", "GET", "/settings/operations", "admin"),
+    Case(
+        "operations-connection-test",
+        "POST",
+        "/settings/operations/connections/{target}/test",
+        "admin",
+    ),
     Case("integration-settings", "GET", "/settings/integrations", "admin"),
     Case("integration-toggle", "PUT", "/settings/integrations/{kind}", "admin", {"enabled": True}),
     Case("integration-test", "POST", "/settings/integrations/{kind}/test", "admin", status=202),
@@ -811,6 +817,7 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
         "pub_delivery_id": str(pub_delivery_id),
         "zalo_template_id": str(zalo_template.id),
         "zalo_message_id": str(zalo_message.id),
+        "target": "imap",
     }
     return ids, records, published, service_auth
 

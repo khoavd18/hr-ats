@@ -1,7 +1,10 @@
 """Admin operations monitoring and metadata-only AI usage aggregation."""
 
+import imaplib
+import smtplib
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 from typing import cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -14,6 +17,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.permissions import authorize
+from app.core.rate_limit import check_limit
+from app.email import oauth2 as email_oauth2
+from app.email import smtp as email_smtp
 from app.models.candidates import Candidate, CvFile
 from app.models.email import EmailMessage
 from app.models.enums import EmailStatus, ProcessingStatus
@@ -26,12 +32,17 @@ from app.schemas.operations import (
     AiModelUsageRow,
     AiTaskKind,
     AiUsageSummary,
+    ConnectionCheckResponse,
+    ConnectionCheckStatus,
+    ConnectionTarget,
     CvPipelineSummary,
     EmailPipelineSummary,
     OperationsStatusResponse,
     QueueDepthSummary,
     WebhookPipelineSummary,
 )
+from app.services.audit import record_audit
+from app.zalo import client as zalo_client
 
 
 def record_llm_usage(
@@ -405,4 +416,114 @@ def get_operations_status(
         ),
         ai_by_model=ai_by_model,
         ai_by_job=ai_by_job,
+    )
+
+
+CONNECTION_TEST_RATE_LIMIT_PER_MINUTE = 10
+
+
+def _probe_smtp(settings: Settings) -> tuple[ConnectionCheckStatus, str, str]:
+    auth_mode = settings.smtp_auth_mode
+    if not settings.smtp_host.strip():
+        return "error", "SMTP_NOT_CONFIGURED", auth_mode
+    if auth_mode != "password" and not email_oauth2.oauth_configured(
+        settings, settings.smtp_user, channel="smtp"
+    ):
+        return "error", "SMTP_NOT_CONFIGURED", auth_mode
+    try:
+        email_smtp.verify_connection(settings)
+    except smtplib.SMTPAuthenticationError as exc:
+        if exc.smtp_code == 530:
+            return "error", "SMTP_TLS_REQUIRED", auth_mode
+        return "error", "SMTP_AUTH_FAILED", auth_mode
+    except (smtplib.SMTPException, OSError):
+        return "error", "SMTP_CONNECTION_FAILED", auth_mode
+    return "ok", "SMTP_OK", auth_mode
+
+
+def _probe_imap(settings: Settings) -> tuple[ConnectionCheckStatus, str, str]:
+    if not settings.imap_enabled:
+        return "disabled", "IMAP_DISABLED", "disabled"
+    from app.email import inbound as email_inbound
+
+    auth_mode = settings.imap_auth_mode
+    if not email_inbound._imap_credentials_ready(settings):
+        return "error", "IMAP_NOT_CONFIGURED", auth_mode
+    try:
+        email_inbound.verify_connection(settings)
+    except LookupError:
+        return "error", "IMAP_FOLDER_UNAVAILABLE", auth_mode
+    except imaplib.IMAP4.abort:
+        return "error", "IMAP_CONNECTION_FAILED", auth_mode
+    except (ValueError, imaplib.IMAP4.error):
+        return "error", "IMAP_AUTH_FAILED", auth_mode
+    except OSError:
+        return "error", "IMAP_CONNECTION_FAILED", auth_mode
+    return "ok", "IMAP_OK", auth_mode
+
+
+def _probe_zalo(settings: Settings, redis_client: Redis) -> tuple[ConnectionCheckStatus, str, str]:
+    if not settings.zalo_zns_enabled:
+        return "disabled", "ZALO_DISABLED", "disabled"
+    from app.workers.tasks import worker_session
+
+    try:
+        zalo_client.get_oa_access_token(
+            settings,
+            force_refresh=False,
+            redis_client=redis_client,
+            secret_store=zalo_client.DbSecretStore(worker_session),
+        )
+    except zalo_client.ZaloClientError as exc:
+        code = "ZALO_NOT_CONFIGURED" if exc.code == "ZALO_NOT_CONFIGURED" else "ZALO_OAUTH_FAILED"
+        return "error", code, "zalo_oa_v4"
+    except Exception:
+        return "error", "ZALO_CONNECTION_FAILED", "zalo_oa_v4"
+    return "ok", "ZALO_OK", "zalo_oa_v4"
+
+
+def test_service_connection(
+    session: Session,
+    redis_client: Redis,
+    actor: User,
+    settings: Settings,
+    target: ConnectionTarget,
+    *,
+    ip: str | None = None,
+) -> ConnectionCheckResponse:
+    """Admin-only server-side connectivity check; never sends messages or accepts user hosts."""
+    authorize(actor, "operations.view")
+    check_limit(
+        redis_client,
+        settings,
+        "ops_conn_test",
+        str(actor.id),
+        CONNECTION_TEST_RATE_LIMIT_PER_MINUTE,
+    )
+    started = monotonic()
+    if target == "smtp":
+        status, code, auth_mode = _probe_smtp(settings)
+    elif target == "imap":
+        status, code, auth_mode = _probe_imap(settings)
+    else:
+        status, code, auth_mode = _probe_zalo(settings, redis_client)
+    duration_ms = max(0, int(round((monotonic() - started) * 1000)))
+    checked_at = datetime.now(UTC)
+    record_audit(
+        session,
+        actor_id=actor.id,
+        action="operations.connection_test",
+        entity="settings",
+        entity_id=actor.id,
+        ip=ip,
+        details={"target": target, "status": status, "code": code},
+    )
+    session.commit()
+    return ConnectionCheckResponse(
+        target=target,
+        status=status,
+        code=code,
+        auth_mode=auth_mode,
+        duration_ms=duration_ms,
+        checked_at=checked_at,
     )

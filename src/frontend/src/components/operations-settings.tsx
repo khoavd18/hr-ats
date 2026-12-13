@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
+import { ConnectionDiagnosticsCard } from "@/components/connection-diagnostics-card";
 import { useAuth } from "@/components/auth-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -214,6 +215,8 @@ export function OperationsSettings() {
               </div>
             </div>
           </section>
+
+          <ConnectionDiagnosticsCard />
 
           <section className="space-y-4 rounded-lg border bg-card p-6">
             <h2 className="text-base font-semibold">{t("ops.aiTitle")}</h2>

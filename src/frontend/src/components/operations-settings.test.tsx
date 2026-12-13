@@ -131,3 +131,88 @@ it("shows safe alert when Redis queue status is unavailable and hides for non-ad
   const { container } = renderOps();
   expect(container).toBeEmptyDOMElement();
 });
+
+it("probes SMTP, IMAP and Zalo connections on explicit admin click without exposing technical jargon", async () => {
+  mocks.api.mockImplementation(async (path: string, init?: { method?: string }) => {
+    if (path.startsWith("/settings/operations?")) {
+      return {
+        window_days: 30,
+        generated_at: "2026-12-10T10:00:00Z",
+        pricing_configured: false,
+        queues: { available: true, ai: 0, email: 0, default: 0 },
+        cv_pipeline: {
+          pending: 0,
+          running: 0,
+          needs_review: 0,
+          done_in_window: 0,
+          failed_in_window: 0,
+          failure_rate: null,
+        },
+        email_pipeline: { queued: 0, sent_in_window: 0, failed_in_window: 0 },
+        webhooks: { pending: 0, delivered_in_window: 0, failed_in_window: 0 },
+        ai_summary: {
+          total_calls: 0,
+          ok_calls: 0,
+          failed_calls: 0,
+          total_input_tokens: 0,
+          total_output_tokens: 0,
+          avg_duration_ms: null,
+          estimated_cost_usd: null,
+        },
+        ai_by_model: [],
+        ai_by_job: [],
+      };
+    }
+    if (path === "/settings/operations/connections/smtp/test" && init?.method === "POST") {
+      return {
+        target: "smtp",
+        status: "ok",
+        code: "SMTP_OK",
+        auth_mode: "google_oauth2",
+        duration_ms: 42,
+        checked_at: "2026-12-13T03:00:00Z",
+      };
+    }
+    if (path === "/settings/operations/connections/imap/test" && init?.method === "POST") {
+      return {
+        target: "imap",
+        status: "disabled",
+        code: "IMAP_DISABLED",
+        auth_mode: "disabled",
+        duration_ms: 1,
+        checked_at: "2026-12-13T03:00:01Z",
+      };
+    }
+    if (path === "/settings/operations/connections/zalo/test" && init?.method === "POST") {
+      return {
+        target: "zalo",
+        status: "error",
+        code: "ZALO_OAUTH_FAILED",
+        auth_mode: "zalo_oa_v4",
+        duration_ms: 95,
+        checked_at: "2026-12-13T03:00:02Z",
+      };
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+
+  const { container } = renderOps();
+  const buttons = await screen.findAllByRole("button", { name: t("ops.connTest") });
+  expect(buttons).toHaveLength(3);
+
+  fireEvent.click(buttons[0]);
+  expect(await screen.findByText(t("ops.connCode.SMTP_OK"))).toBeVisible();
+  expect(screen.getByText(t("ops.connStatus.ok"))).toBeVisible();
+
+  fireEvent.click(buttons[1]);
+  expect(await screen.findByText(t("ops.connCode.IMAP_DISABLED"))).toBeVisible();
+
+  fireEvent.click(buttons[2]);
+  expect(await screen.findByText(t("ops.connCode.ZALO_OAUTH_FAILED"))).toBeVisible();
+  expect(screen.getByText(t("ops.connStatus.error"))).toBeVisible();
+
+  const text = container.textContent ?? "";
+  for (const jargon of ["LLM", "prompt", "JSON", "embedding", "Redis"]) {
+    expect(text).not.toContain(jargon);
+  }
+});
