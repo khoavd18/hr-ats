@@ -12,6 +12,7 @@ from app.schemas.recruitment import (
     InterviewList,
     InterviewPatch,
     InterviewRead,
+    InterviewResult,
     OfferCreate,
     OfferPatch,
     OfferRead,
@@ -94,11 +95,25 @@ def list_interviews(
     from_date: Annotated[date | AwareDatetime | None, Query(alias="from")] = None,
     to_date: Annotated[date | AwareDatetime | None, Query(alias="to")] = None,
     mine: bool = True,
+    job_id: UUID | None = None,
+    result: InterviewResult | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     response.headers["Cache-Control"] = "no-store"
-    return recruitment.list_interviews(session, actor, from_date, to_date, mine, page, page_size)
+    return recruitment.list_interviews(
+        session,
+        actor,
+        from_date,
+        to_date,
+        mine,
+        page,
+        page_size,
+        job_id=job_id,
+        result=result,
+        q=q,
+    )
 
 
 @router.get("/interviews/{interview_id}/ics", response_class=Response)

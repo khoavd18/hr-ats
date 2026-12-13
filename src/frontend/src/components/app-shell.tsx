@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BriefcaseBusiness,
+  CalendarDays,
   ChartNoAxesCombined,
   CircleUserRound,
   ClipboardList,
@@ -26,6 +27,7 @@ const navigation = [
   { href: "/candidates", label: "nav.candidates", icon: FolderOpen },
   { href: "/cv-review", label: "nav.cvReview", icon: FileSearch },
   { href: "/tasks", label: "nav.tasks", icon: ClipboardList },
+  { href: "/interviews", label: "nav.interviews", icon: CalendarDays },
   { href: "/reports", label: "nav.reports", icon: ChartNoAxesCombined },
   { href: "/settings", label: "nav.settings", icon: Settings },
 ] satisfies { href: string; label: TranslationKey; icon: typeof LayoutDashboard }[];

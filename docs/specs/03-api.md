@@ -450,12 +450,19 @@ ASSUMED: các mặc định T15 ghi tại câu hỏi #59–#61; không đổi sc
   stage qua pipeline.move sang interview; tạo thêm ở interview không thêm event.
   Tạo lại sau undo về submitted cũng đưa sang interview. Bước khác → 409
   INVALID_STAGE_TRANSITION. Thay kết quả không tự từ chối hay đổi stage.
-- GET `/interviews?from=&to=&mine=true&page=1&page_size=20` → `{items,total}`.
+- GET `/interviews?from=&to=&mine=true&job_id=&result=&q=&page=1&page_size=20` →
+  `{items,total,conflict_count}` (mở rộng T56 tương thích ngược).
   from/to tuỳ chọn là ngày ISO (nửa đêm giờ Việt Nam) hoặc timestamp có offset;
-  khoảng [from,to), start phải nhỏ hơn end. page ≥1, page_size 1–100; xếp theo
-  scheduled_at/id. mine=true là Application.owner_id = caller, vẫn lọc scope
-  Job kể cả recruiter là owner hồ sơ; mine=false lấy toàn bộ Job có quyền.
-  Bỏ các bản đã ẩn và ứng viên hết hạn/gộp; total sau lọc/trước phân trang.
+  khoảng [from,to), start phải nhỏ hơn end. Tuỳ chọn `job_id`, `result`
+  (`pending|pass|fail|no_show`), `q` (tìm substring literal tên ứng viên/tiêu đề
+  Job, escape `%`/`_`/`\`). page ≥1, page_size 1–100; xếp theo scheduled_at/id.
+  Mỗi phần tử bổ sung `candidate_name`, `job_id`, `job_title`, `owner_id`,
+  `owner_name`, `scorecard_count`, `calendar_meeting_url` và `has_conflict`
+  (chỉ phát hiện trùng `[start,end)` giữa các lịch `pending` thuộc phạm vi quyền
+  khi trùng phụ trách/ứng viên/người phỏng vấn; không trả email/SĐT ứng viên).
+  mine=true là Application.owner_id = caller, vẫn lọc scope Job kể cả recruiter
+  là owner hồ sơ; mine=false lấy toàn bộ Job có quyền. Bỏ các bản đã ẩn và ứng
+  viên hết hạn/gộp; total sau lọc/trước phân trang.
 - GET `/interviews/{id}/ics` → attachment text/calendar UTF-8 với UID từ UUID,
   VTIMEZONE và DTSTART/DTEND TZID Asia/Ho_Chi_Minh, thời lượng chính xác;
   DTSTAMP từ updated_at UTC. Dùng icalendar để escape/fold UTF-8. Nội dung chỉ
