@@ -73,6 +73,7 @@ Trạng thái task trong `PROGRESS.md`: `todo` → `review` (agent làm xong) �
 | T52 | Bền vững token Zalo, đóng 2 mục riêng tư, kiểm toán dependency, CI Node 24 & E2E T43/T51 | T42, T43, T50, T51 | Gia cố vận hành |
 | T53 | Nhân bản Job, chuyển bước hàng loạt có hoàn tác, lọc nguồn CV & xuất Excel báo cáo mở rộng | T13, T14, T19, T48, T49 | Năng suất HR |
 | T54 | Tách OAuth2 riêng cho SMTP/IMAP (#118) & nút Kiểm tra kết nối SMTP/IMAP/Zalo cho admin | T47, T50, T51, T52 | Gia cố vận hành |
+| T55 | So sánh đa mô hình LLM (`eval`) & xuất tập phản hồi HR đã ẩn danh (Golden Dataset) | T15, T29, T31, T47, T49 | Đánh giá & tối ưu AI |
 
 **Mốc M1** là bản đầu tiên HR dùng được: tạo Job, kéo thả CV, xem xếp hạng có lý do, phản hồi AI, tìm trong kho CV, xuất Excel.
 

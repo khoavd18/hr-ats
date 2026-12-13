@@ -28,7 +28,7 @@ from typing import Any
 
 from hr_ats_ai.anonymize import anonymize
 from hr_ats_ai.eval.generate_synthetic_cvs import ensure_sample_cvs
-from hr_ats_ai.eval.schemas import CVLabel, JobDataset
+from hr_ats_ai.eval.schemas import CVLabel, GoldenEvalCase, JobDataset
 from hr_ats_ai.extract import ExtractionError, extract_text
 from hr_ats_ai.llm import FakeLLM, get_llm_client
 from hr_ats_ai.paths import AI_VAR_DIR
@@ -86,9 +86,63 @@ def _load_synthetic(data_dir: Path) -> tuple[list[CVLabel], JobDataset]:
     return labels, jobs
 
 
+def load_golden_jsonl(path: Path) -> list[GoldenEvalCase]:
+    if not path.exists():
+        sys.exit(f"Không tìm thấy tệp golden dataset: {path}")
+    cases: list[GoldenEvalCase] = []
+    for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        try:
+            cases.append(GoldenEvalCase.model_validate_json(stripped))
+        except Exception as exc:
+            sys.exit(f"Dòng {line_no} không hợp lệ trong {path}: {type(exc).__name__}")
+    if not cases:
+        sys.exit(f"Không có mẫu đánh giá nào trong {path}")
+    return cases
+
+
 # ---------------------------------------------------------------------------
 # Core evaluation (one CV × one Job)
 # ---------------------------------------------------------------------------
+
+
+def _eval_golden_case(
+    case: GoldenEvalCase,
+    client: Any,
+    rules: ScoringRules,
+    *,
+    version: int = 1,
+) -> dict:
+    try:
+        score_result = score_cv(
+            case.anonymized_cv_text,
+            job_title=case.job_title,
+            job_description=case.job_description,
+            must_have=case.must_have,
+            nice_to_have=case.nice_to_have,
+            client=client,
+            version=version,
+        )
+        computed = compute_score(score_result.judged.criteria, case.anonymized_cv_text, rules=rules)
+        return {
+            "id": case.case_id,
+            "job_id": case.job_ref,
+            "ok": True,
+            "ai_level": computed.level.value,
+            "ai_score": computed.score,
+            "expected_level": case.expected_level,
+            "model": score_result.model,
+            "prompt_version": score_result.prompt_version,
+        }
+    except Exception as exc:
+        return {
+            "id": case.case_id,
+            "job_id": case.job_ref,
+            "ok": False,
+            "error": type(exc).__name__,
+        }
 
 
 def _eval_one(
@@ -97,6 +151,8 @@ def _eval_one(
     job: Any,
     client: Any,
     rules: ScoringRules,
+    *,
+    version: int = 1,
 ) -> dict:
     try:
         data = cv_path.read_bytes()
@@ -115,6 +171,7 @@ def _eval_one(
             must_have=job.must_have,
             nice_to_have=job.nice_to_have,
             client=client,
+            version=version,
         )
         computed = compute_score(score_result.judged.criteria, anon_text, rules=rules)
         expected = label.expected_level.get(job.id, "insufficient")
@@ -294,8 +351,13 @@ def main(argv: list[str] | None = None) -> None:
                     )
                 continue
             for job in jobs_ds.jobs:
-                results.append(_eval_one(label, cv_path, job, client, rules))
+                results.append(_eval_one(label, cv_path, job, client, rules, version=version))
         data_source = "synthetic"
+    elif args.data.startswith("golden:"):
+        golden_path = Path(args.data[7:])
+        cases = load_golden_jsonl(golden_path)
+        results = [_eval_golden_case(case, client, rules, version=version) for case in cases]
+        data_source = f"golden:{golden_path.name}"
     elif args.data.startswith("dir:"):
         data_dir = Path(args.data[4:])
         # Try to load synthetic jobs for scoring
@@ -329,6 +391,7 @@ def main(argv: list[str] | None = None) -> None:
                         must_have=job.must_have,
                         nice_to_have=job.nice_to_have,
                         client=client,
+                        version=version,
                     )
                     computed = compute_score(score_result.judged.criteria, anon_text, rules=rules)
                     results.append(
@@ -350,7 +413,7 @@ def main(argv: list[str] | None = None) -> None:
                     )
         data_source = str(data_dir)
     else:
-        sys.exit("--data phải là 'synthetic' hoặc 'dir:<đường dẫn>'")
+        sys.exit("--data phải là 'synthetic', 'golden:<tệp.jsonl>' hoặc 'dir:<đường dẫn>'")
 
     model_name = getattr(client, "model", "unknown")
     report = _write_report(results, args.provider, model_name, str(version), data_source)

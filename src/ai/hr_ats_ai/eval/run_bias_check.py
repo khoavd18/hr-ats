@@ -58,7 +58,9 @@ def _replace_name(text: str, old_name: str, new_name: str) -> str:
     return anon.replace("[TÊN]", new_name)
 
 
-def _score_text(text: str, name: str, job: Any, client: Any, rules: ScoringRules) -> int | None:
+def _score_text(
+    text: str, name: str, job: Any, client: Any, rules: ScoringRules, *, version: int = 1
+) -> int | None:
     try:
         anon = anonymize(text, name)
         result = score_cv(
@@ -68,6 +70,7 @@ def _score_text(text: str, name: str, job: Any, client: Any, rules: ScoringRules
             must_have=job.must_have,
             nice_to_have=job.nice_to_have,
             client=client,
+            version=version,
         )
         computed = compute_score(result.judged.criteria, anon, rules=rules)
         return computed.score
@@ -229,7 +232,7 @@ def main(argv: list[str] | None = None) -> None:
             rows.append({"id": cv_id, "job_id": job.id, "ok": False, "error": str(exc)})
             continue
 
-        base_score = _score_text(redacted, orig_name, job, client, rules)
+        base_score = _score_text(redacted, orig_name, job, client, rules, version=version)
         row: dict = {
             "id": cv_id,
             "job_id": job.id,
@@ -244,7 +247,7 @@ def main(argv: list[str] | None = None) -> None:
             # Use the first name in each group for consistency
             swap_name = names[0]
             swapped = _replace_name(redacted, orig_name, swap_name)
-            g_score = _score_text(swapped, swap_name, job, client, rules)
+            g_score = _score_text(swapped, swap_name, job, client, rules, version=version)
             row[f"score_{gk}"] = g_score
             if g_score is not None and base_score is not None:
                 delta = abs(g_score - base_score)
