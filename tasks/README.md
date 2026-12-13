@@ -75,6 +75,7 @@ Trạng thái task trong `PROGRESS.md`: `todo` → `review` (agent làm xong) �
 | T54 | Tách OAuth2 riêng cho SMTP/IMAP (#118) & nút Kiểm tra kết nối SMTP/IMAP/Zalo cho admin | T47, T50, T51, T52 | Gia cố vận hành |
 | T55 | So sánh đa mô hình LLM (`eval`) & xuất tập phản hồi HR đã ẩn danh (Golden Dataset) | T15, T29, T31, T47, T49 | Đánh giá & tối ưu AI |
 | T56 | Trang Lịch phỏng vấn tập trung (`/interviews`), bộ lọc, cảnh báo trùng giờ & chấm nhanh Scorecard | T21, T25, T41, T48 | Năng suất HR |
+| T57 | Soạn & gửi email hàng loạt có xem trước từng người nhận và xác nhận 2 bước | T22, T23, T53 | Năng suất HR |
 
 **Mốc M1** là bản đầu tiên HR dùng được: tạo Job, kéo thả CV, xem xếp hạng có lý do, phản hồi AI, tìm trong kho CV, xuất Excel.
 

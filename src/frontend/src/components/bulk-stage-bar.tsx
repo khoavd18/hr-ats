@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { BulkEmailDialog } from "@/components/bulk-email-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +33,7 @@ export function BulkStageBar({
   const [targetStage, setTargetStage] = useState<Stage>("screening");
   const [busy, setBusy] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [reason, setReason] = useState<RejectionReason | "">("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -179,6 +181,15 @@ export function BulkStageBar({
           >
             {busy ? t("common.processing") : t("bulk.apply")}
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => setEmailOpen(true)}
+          >
+            {t("bulkEmail.open")}
+          </Button>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClear}>
             {t("bulk.clear")}
           </Button>
@@ -260,6 +271,27 @@ export function BulkStageBar({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <BulkEmailDialog
+        jobId={jobId}
+        selectedIds={selectedIds}
+        open={emailOpen}
+        onOpenChange={setEmailOpen}
+        onSent={({ queued, failed }) => {
+          onClear();
+          setUndoableIds([]);
+          const msg =
+            queued === 0
+              ? t("bulkEmail.sentNone")
+              : failed > 0
+                ? t("bulkEmail.sentPartial")
+                    .replace("{queued}", String(queued))
+                    .replace("{failed}", String(failed))
+                : t("bulkEmail.sentAll").replace("{count}", String(queued));
+          setStatusMessage(msg);
+          if (queued > 0) toast.success(msg);
+          else toast.error(msg);
+        }}
+      />
     </div>
   );
 }

@@ -32,6 +32,45 @@ export type EmailMessage = {
 };
 export type PreviewOption = { id: string; candidate_name: string; job_title: string };
 
+export type BulkEmailPreviewItem = {
+  application_id: string;
+  candidate_name: string;
+  to_email: string;
+  subject: string;
+  body: string;
+  body_html: string;
+  has_calendar: boolean;
+};
+
+export type BulkEmailSkippedItem = {
+  application_id: string;
+  candidate_name: string;
+  code: string;
+  message: string;
+};
+
+export type BulkEmailPreviewResponse = {
+  template_id: string;
+  template_name: string;
+  template_subject: string;
+  template_body: string;
+  ready: BulkEmailPreviewItem[];
+  skipped: BulkEmailSkippedItem[];
+};
+
+export type BulkEmailQueuedItem = {
+  application_id: string;
+  candidate_name: string;
+  message_id: string;
+  to_email: string;
+  status: EmailMessage["status"];
+};
+
+export type BulkEmailSendResponse = {
+  queued: BulkEmailQueuedItem[];
+  failed: BulkEmailSkippedItem[];
+};
+
 export const emailVariables = [
   "candidate_name",
   "job_title",
