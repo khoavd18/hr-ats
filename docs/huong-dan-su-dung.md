@@ -279,13 +279,15 @@ nhân mới. Thao tác này không thay đổi bằng chứng đồng ý hoặc 
 
 ## 13. Lịch phỏng vấn và Google Calendar
 
-1. Mở hồ sơ ứng tuyển, đặt lịch phỏng vấn như trước.
-2. Phần **Google Calendar** hiển thị đang chờ, đã đồng bộ hoặc chưa đồng bộ
+1. Mở mục **Lịch phỏng vấn** trên menu bên trái để xem toàn bộ lịch phỏng vấn nhóm theo ngày Việt Nam, lọc theo **Hôm nay / 7 ngày tới / 30 ngày tới / Tất cả**, **Lịch của tôi / Tất cả lịch**, theo vị trí tuyển dụng, trạng thái kết quả hoặc tìm tên ứng viên. Nếu có hai lịch chờ kết quả bị trùng giờ (cùng HR, ứng viên hoặc người phỏng vấn), hệ thống hiển thị cảnh báo **Trùng giờ** để HR điều chỉnh sớm.
+2. Từ mỗi thẻ lịch, bạn có thể nhấn **Xem hồ sơ** (mở nhanh hồ sơ ứng viên để đổi giờ, huỷ lịch hoặc gửi email), **Tải tệp lịch** (`.ics`), **Mở phòng họp trực tuyến** (khi có link Meet) hoặc mở ngay **Phiếu đánh giá phỏng vấn** để chấm điểm 1–5.
+3. Để đặt lịch mới, mở hồ sơ ứng tuyển và chọn **Đặt lịch phỏng vấn** như trước.
+4. Phần **Google Calendar** hiển thị đang chờ, đã đồng bộ hoặc chưa đồng bộ
    được. Khi đã tạo Meet thành công, có nút **Mở Google Meet**.
-3. Cần đổi giờ thì chọn **Đổi lịch phỏng vấn**, nhập giờ mới và xác nhận.
+5. Cần đổi giờ thì chọn **Đổi lịch phỏng vấn**, nhập giờ mới và xác nhận.
    Hệ thống cập nhật cùng một sự kiện trên Google.
-4. Nếu đồng bộ lỗi, nhờ quản trị viên kiểm tra kết nối rồi nhấn **Đồng bộ lại**.
-5. Hủy lịch trong ATS sẽ gửi yêu cầu gỡ sự kiện Google. Nếu kết nối đang tạm
+6. Nếu đồng bộ lỗi, nhờ quản trị viên kiểm tra kết nối rồi nhấn **Đồng bộ lại**.
+7. Hủy lịch trong ATS sẽ gửi yêu cầu gỡ sự kiện Google. Nếu kết nối đang tạm
    tắt, yêu cầu gỡ được giữ lại để xử lý khi bật lại.
 
 Quản trị viên kết nối Google ở n8n rồi bật tại **Cài đặt → Tích hợp → Đồng bộ

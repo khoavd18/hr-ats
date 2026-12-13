@@ -170,6 +170,9 @@ export function Overview() {
                   <time dateTime={item.scheduled_at}>{vietnamTime(item.scheduled_at)}</time>
                 </div>
               ))}
+              <Link className="inline-block underline" href="/interviews">
+                {t("overview.allInterviews")}
+              </Link>
             </section>
             <section
               className="col-span-2 space-y-3 rounded-xl border bg-card p-5"

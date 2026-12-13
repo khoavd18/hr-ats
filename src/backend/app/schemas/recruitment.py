@@ -154,9 +154,21 @@ class RecruitmentRecords(InputModel):
     placement: PlacementRead | None
 
 
+class InterviewListItem(InterviewRead):
+    candidate_name: str
+    job_id: UUID
+    job_title: str
+    owner_id: UUID
+    owner_name: str
+    scorecard_count: int = 0
+    calendar_meeting_url: str | None = None
+    has_conflict: bool = False
+
+
 class InterviewList(InputModel):
-    items: list[InterviewRead]
+    items: list[InterviewListItem]
     total: int
+    conflict_count: int = 0
 
 
 class ScorecardCriterion(InputModel):

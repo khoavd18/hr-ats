@@ -1,5 +1,6 @@
 export type Interview = {
   id: string;
+  application_id?: string;
   round: number;
   scheduled_at: string;
   duration_minutes: number;
@@ -9,6 +10,22 @@ export type Interview = {
   feedback: string | null;
   updated_at: string;
   calendar_revision?: number;
+};
+export type InterviewListItem = Interview & {
+  application_id: string;
+  candidate_name: string;
+  job_id: string;
+  job_title: string;
+  owner_id: string;
+  owner_name: string;
+  scorecard_count: number;
+  calendar_meeting_url: string | null;
+  has_conflict: boolean;
+};
+export type InterviewListResponse = {
+  items: InterviewListItem[];
+  total: number;
+  conflict_count: number;
 };
 export type Offer = {
   id: string;

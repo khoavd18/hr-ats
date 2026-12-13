@@ -1,5 +1,7 @@
 """Human actions only; business records and pipeline history share a transaction."""
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -11,15 +13,18 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models.applications import Application
+from app.models.candidates import Candidate
 from app.models.enums import ActivityType, ApplicationStage
 from app.models.jobs import Job, JobMember
-from app.models.recruitment import Interview, Offer, Placement
+from app.models.recruitment import Interview, InterviewScorecard, Offer, Placement
 from app.models.users import User, UserRole
 from app.schemas.recruitment import (
     InterviewCreate,
     InterviewList,
+    InterviewListItem,
     InterviewPatch,
     InterviewRead,
+    InterviewResult,
     OfferCreate,
     OfferPatch,
     OfferRead,
@@ -275,6 +280,49 @@ def patch_placement(
     return snapshot
 
 
+@dataclass(frozen=True)
+class InterviewSlot:
+    interview_id: UUID
+    start: datetime
+    end: datetime
+    owner_id: UUID
+    candidate_id: UUID
+    interviewers: frozenset[str]
+    result: str
+
+
+def _normalize_interviewers(names: Sequence[str] | None) -> frozenset[str]:
+    if not names:
+        return frozenset()
+    normalized = (" ".join(name.casefold().split()) for name in names if name)
+    return frozenset(name for name in normalized if name)
+
+
+def detect_interview_conflicts(slots: Sequence[InterviewSlot]) -> set[UUID]:
+    """Return IDs of pending interviews whose [start, end) overlaps on a shared participant."""
+    pending = sorted(
+        (slot for slot in slots if slot.result == "pending" and slot.end > slot.start),
+        key=lambda slot: (slot.start, slot.end, str(slot.interview_id)),
+    )
+    conflicting: set[UUID] = set()
+    for idx, current in enumerate(pending):
+        for other in pending[idx + 1 :]:
+            if other.start >= current.end:
+                break
+            if (
+                current.owner_id == other.owner_id
+                or current.candidate_id == other.candidate_id
+                or bool(current.interviewers & other.interviewers)
+            ):
+                conflicting.add(current.interview_id)
+                conflicting.add(other.interview_id)
+    return conflicting
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def list_interviews(
     session: Session,
     actor: User,
@@ -283,6 +331,10 @@ def list_interviews(
     mine: bool,
     page: int,
     page_size: int,
+    *,
+    job_id: UUID | None = None,
+    result: InterviewResult | None = None,
+    q: str | None = None,
 ) -> InterviewList:
     def boundary(value: date | datetime) -> datetime:
         return value if isinstance(value, datetime) else datetime.combine(value, time.min, VIETNAM)
@@ -291,29 +343,129 @@ def list_interviews(
     end = boundary(to_date) if to_date is not None else None
     if start and end and start >= end:
         raise AppError("VALIDATION_ERROR", "Khoảng thời gian không hợp lệ.", 422)
-    query = (
+
+    scoped = (
         visible_applications()
         .join(Job, Job.id == Application.job_id)
         .join(Interview, Interview.application_id == Application.id)
+        .join(User, User.id == Application.owner_id)
         .where(Interview.deleted_at.is_(None))
-        .with_only_columns(Interview)
     )
     if actor.role == UserRole.recruiter:
         member = exists().where(JobMember.job_id == Job.id, JobMember.user_id == actor.id)
-        query = query.where(or_(Job.owner_id == actor.id, member))
+        scoped = scoped.where(or_(Job.owner_id == actor.id, member))
+
+    filtered = scoped
     if mine:
-        query = query.where(Application.owner_id == actor.id)
+        filtered = filtered.where(Application.owner_id == actor.id)
+    if job_id is not None:
+        filtered = filtered.where(Application.job_id == job_id)
+    if result is not None:
+        filtered = filtered.where(Interview.result == result)
+    if q is not None and q.strip():
+        needle = f"%{_escape_like(q.strip())}%"
+        filtered = filtered.where(
+            or_(
+                Candidate.full_name.ilike(needle, escape="\\"),
+                Job.title.ilike(needle, escape="\\"),
+            )
+        )
     if start:
-        query = query.where(Interview.scheduled_at >= start)
+        filtered = filtered.where(Interview.scheduled_at >= start)
     if end:
-        query = query.where(Interview.scheduled_at < end)
-    total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = session.scalars(
-        query.order_by(Interview.scheduled_at, Interview.id)
+        filtered = filtered.where(Interview.scheduled_at < end)
+
+    total = (
+        session.scalar(
+            select(func.count()).select_from(filtered.with_only_columns(Interview.id).subquery())
+        )
+        or 0
+    )
+    page_rows = session.execute(
+        filtered.with_only_columns(
+            Interview,
+            Candidate.full_name,
+            Application.candidate_id,
+            Job.id,
+            Job.title,
+            Application.owner_id,
+            User.full_name,
+        )
+        .order_by(Interview.scheduled_at, Interview.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
-    )
-    return InterviewList(items=[InterviewRead.model_validate(row) for row in rows], total=total)
+    ).all()
+
+    interview_ids = [row[0].id for row in page_rows]
+    scorecard_counts: dict[UUID, int] = {}
+    if interview_ids:
+        scorecard_counts = {
+            row[0]: int(row[1])
+            for row in session.execute(
+                select(InterviewScorecard.interview_id, func.count(InterviewScorecard.id))
+                .where(
+                    InterviewScorecard.interview_id.in_(interview_ids),
+                    InterviewScorecard.deleted_at.is_(None),
+                )
+                .group_by(InterviewScorecard.interview_id)
+            ).all()
+        }
+
+    pending_rows = [row for row in page_rows if row[0].result == "pending"]
+    conflicting_ids: set[UUID] = set()
+    if pending_rows:
+        min_start = min(row[0].scheduled_at for row in pending_rows) - timedelta(hours=24)
+        max_end = max(
+            row[0].scheduled_at + timedelta(minutes=row[0].duration_minutes) for row in pending_rows
+        )
+        window_rows = session.execute(
+            scoped.with_only_columns(
+                Interview.id,
+                Interview.scheduled_at,
+                Interview.duration_minutes,
+                Application.owner_id,
+                Application.candidate_id,
+                Interview.interviewers,
+                Interview.result,
+            ).where(
+                Interview.result == "pending",
+                Interview.scheduled_at >= min_start,
+                Interview.scheduled_at < max_end,
+            )
+        ).all()
+        slots = [
+            InterviewSlot(
+                interview_id=w[0],
+                start=w[1],
+                end=w[1] + timedelta(minutes=w[2]),
+                owner_id=w[3],
+                candidate_id=w[4],
+                interviewers=_normalize_interviewers(w[5]),
+                result=w[6],
+            )
+            for w in window_rows
+        ]
+        conflicting_ids = detect_interview_conflicts(slots)
+
+    items: list[InterviewListItem] = []
+    for row in page_rows:
+        interview, cand_name, _cand_id, row_job_id, row_job_title, row_owner_id, owner_name = row
+        base = InterviewRead.model_validate(interview)
+        items.append(
+            InterviewListItem(
+                **base.model_dump(),
+                candidate_name=(cand_name or "").strip() or "Chưa xác định",
+                job_id=row_job_id,
+                job_title=row_job_title,
+                owner_id=row_owner_id,
+                owner_name=owner_name,
+                scorecard_count=scorecard_counts.get(interview.id, 0),
+                calendar_meeting_url=interview.calendar_meeting_url,
+                has_conflict=interview.id in conflicting_ids,
+            )
+        )
+    conflict_count = sum(1 for item in items if item.has_conflict)
+    return InterviewList(items=items, total=total, conflict_count=conflict_count)
 
 
 def calendar_file(session: Session, actor: User, interview_id: UUID) -> bytes:
