@@ -78,6 +78,7 @@ Trạng thái task trong `PROGRESS.md`: `todo` → `review` (agent làm xong) �
 | T57 | Soạn & gửi email hàng loạt có xem trước từng người nhận và xác nhận 2 bước | T22, T23, T53 | Năng suất HR |
 | T58 | Báo cáo hiệu suất theo Đơn vị tuyển / Khách hàng (`HiringUnit`) + xuất Excel & Việt hoá toàn bộ Audit Log | T13, T26, T27, T29, T53 | Báo cáo & quản trị |
 | T59 | Trung tâm Nhận việc & Bảo hành (`/placements`), theo dõi phí/hạn bảo hành 14 ngày & xuất Excel | T17, T21, T26, T56, T58 | Năng suất HR |
+| T60 | Dòng thời gian hoạt động tuyển dụng (`GET /api/v1/activities` & `/activities`), chỉ metadata an toàn | T15, T19, T25, T56 | Theo dõi & vận hành |
 
 **Mốc M1** là bản đầu tiên HR dùng được: tạo Job, kéo thả CV, xem xếp hạng có lý do, phản hồi AI, tìm trong kho CV, xuất Excel.
 

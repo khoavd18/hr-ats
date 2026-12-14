@@ -629,8 +629,15 @@ ASSUMED: chi tiết T23 tại câu hỏi #82–#85; giữ schema EmailMessage c�
   có audit view candidate của caller sau thời điểm tạo Application. Ngày theo
   Asia/Ho_Chi_Minh; đây là số phục vụ màn Tổng quan, không định nghĩa KPI T26.
 
-ASSUMED: các mặc định T25 tại câu hỏi #90–#93. Endpoint activities tổng hợp
-chưa nằm trong T25; lịch sử hồ sơ dùng GET applications/{id} hiện có.
+ASSUMED: các mặc định T25 tại câu hỏi #90–#93.
+
+### Contract T60 · Dòng thời gian hoạt động tổng hợp (`GET /activities`)
+
+- `GET /activities?job_id=&application_id=&actor_id=&type=&from=&to=&mine=false&page=1&page_size=20`: cần đăng nhập, trả `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
+- Khoảng `[from, to)` theo múi giờ ứng dụng (`Asia/Ho_Chi_Minh` khi truyền `date`, hoặc timestamp có offset); `from >= to` → 422 `VALIDATION_ERROR`.
+- Quyền phạm vi: `admin`/`lead` xem mọi hoạt động đủ điều kiện; `recruiter` chỉ thấy hoạt động thuộc Job là owner/member hoặc hoạt động không gắn Job do chính mình thực hiện. Truyền `job_id` hoặc `application_id` ngoài quyền → 403 `FORBIDDEN`; thiếu/không hợp lệ → 404.
+- Loại mọi bản ghi đã soft-delete và hồ sơ/ứng viên đã xoá, gộp, purge, chờ purge hoặc hết hạn lưu trữ (`retention_until < hôm nay VN`).
+- Trả `{items, total, type_counts}` xếp theo `occurred_at DESC, id DESC`. Mỗi mục chỉ trả metadata an toàn (`id`, `type`, `occurred_at`, `actor_id`, `actor_name`, `job_id`, `job_title`, `application_id`, `candidate_name`, `meta` theo allowlist `from_stage`/`to_stage`/`is_undo`/`verdict`/`corrected_level`/`ai_level`/`is_merge`); **không trả `payload` thô, không trả nội dung ghi chú tự do `note`, không trả email/SĐT hay văn bản CV**.
 
 ## Báo cáo
 - `GET /reports/summary?from=&to=&recruiter_id=&job_id=&hiring_unit_id=` → các KPI trong `06`

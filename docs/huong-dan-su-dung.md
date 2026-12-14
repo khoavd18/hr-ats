@@ -304,5 +304,11 @@ và xác nhận email trong ATS. Sửa trực tiếp trên Google không cập n
 3. Với hồ sơ đang bảo hành, bạn có thể bấm **Hoàn tất bảo hành** (có hộp thoại xác nhận) để cập nhật trạng thái ngay trên bảng, hoặc bấm **Xem hồ sơ** để điều chỉnh phí, hạn bảo hành chi tiết.
 4. Nhấn **Xuất Excel** để tải file `.xlsx` danh sách nhận việc khớp bộ lọc đang xem (không chứa email/SĐT ứng viên).
 
-*Phiên bản tài liệu: 1.2 · Cập nhật: 2026-12-13*
+## 15. Dòng thời gian Hoạt động tuyển dụng
+
+1. Mở mục **Hoạt động** trên menu bên trái để xem tiến độ xử lý hồ sơ nhóm theo ngày Việt Nam (đổi bước, nhận CV, chấm AI, phản hồi AI, đặt lịch phỏng vấn, tạo đề nghị, gửi email, hoàn thành việc).
+2. Dùng thanh lọc nhanh theo khoảng ngày (**Hôm nay**, **7 ngày qua**, **30 ngày qua**, **Tất cả**), chuyển **Toàn bộ phạm vi / Hoạt động của tôi**, lọc theo vị trí tuyển dụng, nhân sự thực hiện hoặc bấm trực tiếp chip số lượng từng loại hoạt động.
+3. Nhấn tên ứng viên hoặc **Xem hồ sơ** để mở nhanh hồ sơ chi tiết (chỉ hiển thị tóm tắt trạng thái trên dòng thời gian, không hiển thị ghi chú tự do hay thông tin liên hệ).
+
+*Phiên bản tài liệu: 1.3 · Cập nhật: 2026-12-14*
 *Liên hệ hỗ trợ kỹ thuật: quản trị viên hệ thống của đơn vị bạn.*

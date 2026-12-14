@@ -40,7 +40,7 @@ from app.models import (
     ZaloMessage,
     ZaloTemplate,
 )
-from app.models.enums import ApplicationStage, JobStatus, ProcessingStatus
+from app.models.enums import ActivityType, ApplicationStage, JobStatus, ProcessingStatus
 from app.models.users import UserRole
 from app.services.integration_tokens import SERVICE_SCOPES, issue_token
 from app.storage import LocalStorage
@@ -532,6 +532,8 @@ CASES = [
     ),
     Case("task-edit", "PATCH", "/tasks/{task_id}", body={"status": "done"}),
     Case("overview", "GET", "/overview", "all"),
+    Case("activities-list", "GET", "/activities", "all"),
+    Case("activities-by-job", "GET", "/activities", "job", params={"job_id": "$job_id"}),
 ]
 for report in ("summary", "funnel", "recruiters", "ai-agreement", "export.xlsx"):
     CASES.extend(
@@ -725,6 +727,17 @@ def matrix(app, client, db_session, account, tmp_path, monkeypatch, scope, case)
     db_session.add(message)
     if case.name in {"placement-edit", "placements-list", "placements-export"}:
         db_session.add(placement)
+    if case.name.startswith("activities-"):
+        db_session.add(
+            Activity(
+                type=ActivityType.stage_changed,
+                actor_id=records.other.id,
+                job_id=records.job.id,
+                application_id=records.application.id,
+                candidate_id=records.candidate.id,
+                payload={"from_stage": "new", "to_stage": "screening"},
+            )
+        )
     report_id = report_recipient_id = report_delivery_id = report_event_id = None
     if case.name.startswith(("draft-", "service-report-")):
         from hr_ats_ai.report_narrative import EMPTY_REPORT_TEXT, SNAPSHOT_KEYS
@@ -942,7 +955,13 @@ def test_spec07_endpoint_matrix(client, db_session, account, matrix, scope, case
                 }
                 & row.keys()
             )
-    elif case.name in {"jobs-list", "tasks-list", "interviews-list", "placements-list"}:
+    elif case.name in {
+        "jobs-list",
+        "tasks-list",
+        "interviews-list",
+        "placements-list",
+        "activities-list",
+    }:
         assert response.json()["total"] == (0 if scope in {"outsider", "revoked"} else 1)
     elif case.name == "cv-review-list":
         assert response.json()["total"] == int(scope in {"admin", "lead", "owner", "member"})

@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -7,8 +8,9 @@ from sqlalchemy import func, select
 
 from app.api.dependencies import DB, CurrentUser
 from app.models import Application, Candidate, Job
-from app.models.enums import TaskStatus
+from app.models.enums import ActivityType, TaskStatus
 from app.schemas.tasks import (
+    ActivityFeed,
     Overview,
     TaskApplicationChoice,
     TaskApplicationOptions,
@@ -17,6 +19,7 @@ from app.schemas.tasks import (
     TaskPatch,
     TaskRead,
 )
+from app.services import activity as activity_service
 from app.services import tasks
 from app.services.overview import overview
 from app.services.ranking import visible_applications
@@ -89,3 +92,35 @@ def application_options(
 def get_overview(response: Response, session: DB, actor: CurrentUser):
     response.headers["Cache-Control"] = "no-store"
     return overview(session, actor)
+
+
+@router.get("/activities", response_model=ActivityFeed)
+def list_activities(
+    response: Response,
+    session: DB,
+    actor: CurrentUser,
+    job_id: UUID | None = None,
+    application_id: UUID | None = None,
+    actor_id: UUID | None = None,
+    activity_type: Annotated[ActivityType | None, Query(alias="type")] = None,
+    from_date: Annotated[date | AwareDatetime | None, Query(alias="from")] = None,
+    to_date: Annotated[date | AwareDatetime | None, Query(alias="to")] = None,
+    mine: bool = False,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ActivityFeed:
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return activity_service.list_activities(
+        session,
+        actor,
+        job_id=job_id,
+        application_id=application_id,
+        actor_id=actor_id,
+        activity_type=activity_type,
+        from_date=from_date,
+        to_date=to_date,
+        mine=mine,
+        page=page,
+        page_size=page_size,
+    )

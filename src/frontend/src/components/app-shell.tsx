@@ -11,6 +11,7 @@ import {
   ClipboardList,
   FolderOpen,
   FileSearch,
+  History,
   LayoutDashboard,
   Settings,
   Sparkles,
@@ -30,6 +31,7 @@ const navigation = [
   { href: "/tasks", label: "nav.tasks", icon: ClipboardList },
   { href: "/interviews", label: "nav.interviews", icon: CalendarDays },
   { href: "/placements", label: "nav.placements", icon: UserCheck },
+  { href: "/activities", label: "nav.activities", icon: History },
   { href: "/reports", label: "nav.reports", icon: ChartNoAxesCombined },
   { href: "/settings", label: "nav.settings", icon: Settings },
 ] satisfies { href: string; label: TranslationKey; icon: typeof LayoutDashboard }[];
