@@ -8,6 +8,7 @@ from pydantic import AwareDatetime
 from app.api.dependencies import DB, CurrentUser, client_ip
 from app.schemas.calendar import CalendarStatus
 from app.schemas.recruitment import (
+    GuaranteeState,
     InterviewCreate,
     InterviewList,
     InterviewPatch,
@@ -17,8 +18,10 @@ from app.schemas.recruitment import (
     OfferPatch,
     OfferRead,
     PlacementCreate,
+    PlacementList,
     PlacementPatch,
     PlacementRead,
+    PlacementStatus,
     ScorecardList,
     ScorecardRead,
     ScorecardUpsert,
@@ -153,6 +156,78 @@ def create_placement(
 ):
     response.headers["Cache-Control"] = "no-store"
     return recruitment.create_placement(session, actor, application_id, body)
+
+
+@router.get("/placements", response_model=PlacementList)
+def list_placements(
+    response: Response,
+    session: DB,
+    actor: CurrentUser,
+    from_date: Annotated[date | None, Query(alias="from")] = None,
+    to_date: Annotated[date | None, Query(alias="to")] = None,
+    mine: bool = True,
+    status: PlacementStatus | None = None,
+    guarantee_state: GuaranteeState | None = None,
+    job_id: UUID | None = None,
+    hiring_unit_id: UUID | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> PlacementList:
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return recruitment.list_placements(
+        session,
+        actor,
+        from_date,
+        to_date,
+        mine,
+        page,
+        page_size,
+        status=status,
+        guarantee_state=guarantee_state,
+        job_id=job_id,
+        hiring_unit_id=hiring_unit_id,
+        q=q,
+    )
+
+
+@router.get("/placements/export.xlsx", response_class=Response)
+def export_placements(
+    request: Request,
+    session: DB,
+    actor: CurrentUser,
+    from_date: Annotated[date | None, Query(alias="from")] = None,
+    to_date: Annotated[date | None, Query(alias="to")] = None,
+    mine: bool = True,
+    status: PlacementStatus | None = None,
+    guarantee_state: GuaranteeState | None = None,
+    job_id: UUID | None = None,
+    hiring_unit_id: UUID | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+) -> Response:
+    content, filename = recruitment.export_placements(
+        session,
+        actor,
+        from_date,
+        to_date,
+        mine,
+        status=status,
+        guarantee_state=guarantee_state,
+        job_id=job_id,
+        hiring_unit_id=hiring_unit_id,
+        q=q,
+        ip=client_ip(request),
+    )
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.patch("/placements/{placement_id}", response_model=PlacementRead)

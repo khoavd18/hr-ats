@@ -20,6 +20,8 @@ Money = Annotated[int, Field(strict=True, ge=0, le=2147483647)]
 InterviewResult = Literal["pending", "pass", "fail", "no_show"]
 OfferStatus = Literal["draft", "sent", "accepted", "declined"]
 PlacementStatus = Literal["active", "left_in_guarantee", "completed"]
+GuaranteeState = Literal["expiring", "expired", "in_guarantee"]
+GuaranteeAlert = Literal["expiring", "expired"]
 ScorecardRecommendation = Literal["strong_yes", "yes", "neutral", "no", "strong_no"]
 ScoreValue = Annotated[int, Field(strict=True, ge=1, le=5)]
 CriterionLabel = Annotated[
@@ -169,6 +171,36 @@ class InterviewList(InputModel):
     items: list[InterviewListItem]
     total: int
     conflict_count: int = 0
+
+
+class PlacementListItem(PlacementRead):
+    candidate_name: str
+    job_id: UUID
+    job_title: str
+    hiring_unit_id: UUID
+    hiring_unit_name: str
+    owner_id: UUID
+    owner_name: str
+    offer_salary: int | None = None
+    guarantee_days_left: int | None = None
+    guarantee_alert: GuaranteeAlert | None = None
+
+
+class PlacementSummary(InputModel):
+    total_count: int = 0
+    active_count: int = 0
+    completed_count: int = 0
+    left_in_guarantee_count: int = 0
+    expiring_soon_count: int = 0
+    total_fee_amount: int = 0
+    known_fee_count: int = 0
+    missing_fee_count: int = 0
+
+
+class PlacementList(InputModel):
+    items: list[PlacementListItem]
+    total: int
+    summary: PlacementSummary
 
 
 class ScorecardCriterion(InputModel):

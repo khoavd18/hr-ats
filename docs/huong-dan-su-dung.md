@@ -297,5 +297,12 @@ Google Calendar**. **Gửi thử** chỉ kiểm tra đường truyền; cần đ
 mẫu không mở cuộc họp thật. Lịch Google không tự gửi thư mời; HR vẫn xem trước
 và xác nhận email trong ATS. Sửa trực tiếp trên Google không cập nhật ngược ATS.
 
-*Phiên bản tài liệu: 1.1 · Cập nhật: 2026-12-06*
+## 14. Theo dõi Nhận việc & Bảo hành
+
+1. Mở mục **Nhận việc & Bảo hành** trên menu bên trái để xem tổng hợp toàn bộ ứng viên đã nhận việc cùng 4 thẻ thống kê (Tổng hồ sơ, Sắp hết bảo hành ≤ 14 ngày, Nghỉ trong bảo hành, Tổng phí tuyển dụng).
+2. Lọc nhanh theo **Hồ sơ của tôi / Tất cả hồ sơ**, trạng thái bảo hành, **Sắp hết hạn (trong 14 ngày)** / **Đã quá hạn bảo hành**, vị trí tuyển dụng, khoảng ngày nhận việc hoặc tìm theo tên ứng viên / đơn vị tuyển.
+3. Với hồ sơ đang bảo hành, bạn có thể bấm **Hoàn tất bảo hành** (có hộp thoại xác nhận) để cập nhật trạng thái ngay trên bảng, hoặc bấm **Xem hồ sơ** để điều chỉnh phí, hạn bảo hành chi tiết.
+4. Nhấn **Xuất Excel** để tải file `.xlsx` danh sách nhận việc khớp bộ lọc đang xem (không chứa email/SĐT ứng viên).
+
+*Phiên bản tài liệu: 1.2 · Cập nhật: 2026-12-13*
 *Liên hệ hỗ trợ kỹ thuật: quản trị viên hệ thống của đơn vị bạn.*
